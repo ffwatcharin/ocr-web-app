@@ -25,7 +25,7 @@ const LabelOCR = () => {
   };
 
   const handleProcessComplete = (results) => {
-    // สร้าง object ที่เก็บผลลัพธ์ของแต่ละรูปโดยใช้ image_path เป็น key
+    // Create object that stores results for each image using image_path as key
     const processedMap = {};
     results.forEach(result => {
       if (result.success) {
@@ -35,16 +35,16 @@ const LabelOCR = () => {
     
     setProcessedResults(processedMap);
     
-    // ถ้ารูปที่กำลังดูอยู่มีผลลัพธ์ ให้อัปเดตการแสดงผล
+    // If currently viewing image has results, update the display
     if (selectedImage && processedMap[selectedImage]) {
-      // อัปเดตการแสดงผล (จะถูกจัดการโดย ImageLabeler component)
+      // Update display (will be handled by ImageLabeler component)
     }
   };
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
       <div className="md:col-span-1 bg-white p-4 rounded shadow">
-        <h2 className="text-xl font-bold mb-4">อัปโหลดรูปภาพ</h2>
+        <h2 className="text-xl font-bold mb-4">Upload Images</h2>
         <FolderBrowser 
           onPathChange={handlePathChange} 
           onImageSelect={handleImageSelect}
@@ -66,7 +66,7 @@ const LabelOCR = () => {
           />
         ) : (
           <div className="flex items-center justify-center h-64 bg-gray-100 rounded">
-            <p className="text-gray-500">อัปโหลดรูปภาพเพื่อติด Label</p>
+            <p className="text-gray-500">Upload images to start labeling</p>
           </div>
         )}
       </div>

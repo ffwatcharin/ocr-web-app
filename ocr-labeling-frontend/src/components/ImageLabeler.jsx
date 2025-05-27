@@ -12,8 +12,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [message, setMessage] = useState(null);
   const [imageMetadata, setImageMetadata] = useState(null);
   const [importing, setImporting] = useState(false);
-  const [snapping, setSnapping] = useState(false); // สำหรับสถานะการ snap
-  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // เพิ่มบรรทัดนี้
+  const [snapping, setSnapping] = useState(false); // For snap status
+  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // Add this line
   // Drawing states
   const [mode, setMode] = useState('select'); // 'select', 'rect'
   const [isDrawing, setIsDrawing] = useState(false);
@@ -30,7 +30,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const imageRef = useRef(null);
   const containerRef = useRef(null);
   const fileInputRef = useRef(null);
-  const canvasRef = useRef(null); // สำหรับ canvas ที่ใช้ crop รูปภาพ
+  const canvasRef = useRef(null); // For canvas used to crop images
   
   // Constants for bounding box colors
   const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
@@ -95,7 +95,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       observer.disconnect();
       window.removeEventListener('resize', updateOnResize);
     };
-  }, [image]); // เพิ่ม image dependency
+  }, [image]); // Add image dependency
   
   // Add global mouse up handler for resize/drag operations
   useEffect(() => {
@@ -280,7 +280,7 @@ useEffect(() => {
     return transformedCoords;
   };
   
-  // ฟังก์ชันใหม่: Snap รูปภาพจาก bounding box
+  // New function: Snap image from bounding box
   const snapBoundingBox = async (labelIndex) => {
     if (!image || !labels[labelIndex] || !imageMetadata) {
       setMessage({ type: 'error', text: 'Cannot snap: missing image or label data' });
@@ -297,21 +297,21 @@ useEffect(() => {
       setSnapping(true);
       setMessage(null);
       
-      // สร้าง canvas element สำหรับ crop รูปภาพ
+      // Create canvas element for cropping image
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
       
-      // สร้าง img element เพื่อโหลดรูปภาพ
+      // Create img element to load image
       const img = new Image();
       
-      // รอให้รูปภาพโหลด
+      // Wait for image to load
       await new Promise((resolve, reject) => {
         img.onload = resolve;
         img.onerror = reject;
         img.src = image.src;
       });
       
-      // หา bounding box จากพิกัด
+      // Find bounding box from coordinates
       const coords = label.coordinates;
       const xCoords = [coords[0], coords[2], coords[4], coords[6]];
       const yCoords = [coords[1], coords[3], coords[5], coords[7]];
@@ -324,18 +324,18 @@ useEffect(() => {
       const width = maxX - minX;
       const height = maxY - minY;
       
-      // ตั้งค่าขนาด canvas
+      // Set canvas size
       canvas.width = width;
       canvas.height = height;
       
-      // วาดส่วนที่ crop จากรูปภาพต้นฉบับ
+      // Draw cropped part from original image
       ctx.drawImage(
         img,
         minX, minY, width, height,  // source rectangle
         0, 0, width, height         // destination rectangle
       );
       
-      // แปลง canvas เป็น blob
+      // Convert canvas to blob
       canvas.toBlob((blob) => {
         if (!blob) {
           setMessage({ type: 'error', text: 'Failed to create image blob' });
@@ -343,11 +343,11 @@ useEffect(() => {
           return;
         }
         
-        // สร้างชื่อไฟล์ตามรูปแบบใหม่
+        // Create filename in new format
         const baseFileName = getBaseFileName();
         const fileName = `${baseFileName}_label_${labelIndex + 1}`;
         
-        // ดาวน์โหลดรูปภาพ
+        // Download image
         const imageUrl = URL.createObjectURL(blob);
         const imageLink = document.createElement('a');
         imageLink.href = imageUrl;
@@ -356,7 +356,7 @@ useEffect(() => {
         imageLink.click();
         document.body.removeChild(imageLink);
         
-        // สร้างและดาวน์โหลดไฟล์ TXT
+        // Create and download TXT file
         const txtContent = label.text;
         const txtBlob = new Blob([txtContent], { type: 'text/plain' });
         const txtUrl = URL.createObjectURL(txtBlob);
@@ -367,7 +367,7 @@ useEffect(() => {
         txtLink.click();
         document.body.removeChild(txtLink);
         
-        // ทำความสะอาด URLs
+        // Clean up URLs
         setTimeout(() => {
           URL.revokeObjectURL(imageUrl);
           URL.revokeObjectURL(txtUrl);
@@ -390,7 +390,7 @@ useEffect(() => {
     }
   };
   
-  // ฟังก์ชันใหม่: Snap ทุก labels และสร้าง ZIP file
+  // New function: Snap all labels and create ZIP file
   const snapAllBoundingBoxes = async () => {
     if (!image || !labels.length || !imageMetadata) {
       setMessage({ type: 'error', text: 'Cannot snap: missing image or labels' });
@@ -401,33 +401,33 @@ useEffect(() => {
       setSnapping(true);
       setMessage(null);
       
-      // สร้าง JSZip instance
+      // Create JSZip instance
       const zip = new JSZip();
       const baseFileName = getBaseFileName();
       
-      // สร้าง img element เพื่อโหลดรูปภาพ
+      // Create img element to load image
       const img = new Image();
       
-      // รอให้รูปภาพโหลด
+      // Wait for image to load
       await new Promise((resolve, reject) => {
         img.onload = resolve;
         img.onerror = reject;
         img.src = image.src;
       });
       
-      // วนลูป snap ทุก label
+      // Loop through and snap all labels
       for (let i = 0; i < labels.length; i++) {
         const label = labels[i];
         
         if (!label.coordinates || label.coordinates.length < 8) {
-          continue; // ข้าม label ที่ไม่ถูกต้อง
+          continue; // Skip invalid labels
         }
         
-        // สร้าง canvas element สำหรับ crop รูปภาพ
+        // Create canvas element for cropping image
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         
-        // หา bounding box จากพิกัด
+        // Find bounding box from coordinates
         const coords = label.coordinates;
         const xCoords = [coords[0], coords[2], coords[4], coords[6]];
         const yCoords = [coords[1], coords[3], coords[5], coords[7]];
@@ -440,33 +440,33 @@ useEffect(() => {
         const width = maxX - minX;
         const height = maxY - minY;
         
-        // ตั้งค่าขนาด canvas
+        // Set canvas size
         canvas.width = width;
         canvas.height = height;
         
-        // วาดส่วนที่ crop จากรูปภาพต้นฉบับ
+        // Draw cropped part from original image
         ctx.drawImage(
           img,
           minX, minY, width, height,  // source rectangle
           0, 0, width, height         // destination rectangle
         );
         
-        // แปลง canvas เป็น blob
+        // Convert canvas to blob
         const imageBlob = await new Promise((resolve) => {
           canvas.toBlob(resolve, 'image/jpeg', 0.9);
         });
         
-        // สร้างชื่อไฟล์ตามรูปแบบใหม่
+        // Create filename in new format
         const fileName = `${baseFileName}_label_${i + 1}`;
         
-        // เพิ่มไฟล์รูปภาพใน ZIP
+        // Add image file to ZIP
         zip.file(`${fileName}.jpg`, imageBlob);
         
-        // เพิ่มไฟล์ TXT ใน ZIP
+        // Add TXT file to ZIP
         zip.file(`${fileName}.txt`, label.text);
       }
       
-      // สร้างและดาวน์โหลด ZIP file
+      // Create and download ZIP file
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       
       const url = URL.createObjectURL(zipBlob);
@@ -477,7 +477,7 @@ useEffect(() => {
       a.click();
       document.body.removeChild(a);
       
-      // ทำความสะอาด
+      // Clean up
       setTimeout(() => {
         URL.revokeObjectURL(url);
       }, 0);
@@ -497,20 +497,20 @@ useEffect(() => {
     }
   };
   
-  // ฟังก์ชันช่วย: ดึงชื่อไฟล์พื้นฐาน
+  // Helper function: Get base filename
   const getBaseFileName = () => {
     if (!image || !image.path) return 'image';
     
     const fullFileName = image.path.split('/').pop();
     let originalFileName = fullFileName;
     
-    // ถ้ามี UUID นำหน้า ให้ตัดออก
+    // If there's a UUID prefix, remove it
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
     if (uuidRegex.test(fullFileName)) {
       originalFileName = fullFileName.replace(uuidRegex, '');
     }
     
-    // ตัดนามสกุลออก
+    // Remove extension
     return originalFileName.substring(0, originalFileName.lastIndexOf('.')) || originalFileName;
   };
   
@@ -522,6 +522,18 @@ useEffect(() => {
     setIsDrawing(true);
     setDrawStartPoint(position);
     setDrawEndPoint(position);
+  };
+  
+  // Get mouse position relative to SVG
+  const getMousePosition = (e) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    
+    const rect = svg.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
   };
   
   // Update rectangle drawing
@@ -572,7 +584,7 @@ useEffect(() => {
     
     // Prompt for label text
     setTimeout(() => {
-      const text = prompt('กรอกข้อความสำหรับ label:');
+      const text = prompt('Enter text for label:');
       if (text) {
         // Add new label
         setLabels(prev => [
@@ -741,10 +753,10 @@ useEffect(() => {
     }
     
     try {
-      // สร้างเนื้อหาของไฟล์ txt
+      // Create content for txt file
       let content = '';
       
-      // รูปแบบใหม่: x1,y1,x2,y2,x3,y3,x4,y4,ข้อความ
+      // New format: x1,y1,x2,y2,x3,y3,x4,y4,text
       labels.forEach(label => {
         if (label.coordinates && label.coordinates.length === 8) {
           const coordStr = label.coordinates.join(',');
@@ -752,35 +764,35 @@ useEffect(() => {
         }
       });
       
-      // สร้าง Blob
+      // Create Blob
       const blob = new Blob([content], { type: 'text/plain' });
       
-      // สร้าง URL สำหรับดาวน์โหลด
+      // Create URL for download
       const url = URL.createObjectURL(blob);
       
-      // ดึงชื่อไฟล์จาก path (ไม่รวมโฟลเดอร์)
+      // Extract filename from path (excluding folder)
       const fullFileName = image.path.split('/').pop();
       
-      // ถ้ามี UUID นำหน้า (รูปแบบ uuid_filename.ext) ให้ตัดออก
+      // If there's a UUID prefix (format uuid_filename.ext), remove it
       let originalFileName = fullFileName;
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
       
       if (uuidRegex.test(fullFileName)) {
-        // ตัดส่วน UUID_ ออก
+        // Remove UUID_ part
         originalFileName = fullFileName.replace(uuidRegex, '');
       }
       
-      // ตัดนามสกุลออก และใช้ชื่อไฟล์เดิม
+      // Remove extension and use original filename
       const baseFileName = originalFileName.substring(0, originalFileName.lastIndexOf('.'));
       
-      // สร้าง element a สำหรับดาวน์โหลด
+      // Create element a for download
       const a = document.createElement('a');
       a.href = url;
       a.download = `${baseFileName}.txt`;
       document.body.appendChild(a);
       a.click();
       
-      // ทำความสะอาด
+      // Clean up
       setTimeout(() => {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
@@ -799,12 +811,12 @@ useEffect(() => {
     }
   };
   
-  // เปิด file dialog เพื่อเลือกไฟล์ txt
+  // Open file dialog to select txt file
   const handleImportClick = () => {
     fileInputRef.current.click();
   };
   
-  // นำเข้าไฟล์ txt
+  // Import txt file
   const importLabelsFromTxt = (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -821,16 +833,16 @@ useEffect(() => {
         
         const importedLabels = [];
         
-        // รูปแบบใหม่: x1,y1,x2,y2,x3,y3,x4,y4,ข้อความ
+        // New format: x1,y1,x2,y2,x3,y3,x4,y4,text
         for (const line of lines) {
           const parts = line.split(',');
           
-          // ตรวจสอบว่ามีข้อมูลอย่างน้อย 9 ส่วน (8 ตัวเลขพิกัด + 1 ข้อความ)
+          // Check that there are at least 9 parts (8 coordinate numbers + 1 text)
           if (parts.length >= 9) {
-            // 8 ตัวแรกเป็นพิกัด
+            // First 8 are coordinates
             const coordinates = parts.slice(0, 8).map(Number);
             
-            // ส่วนที่เหลือเป็นข้อความ (อาจมี , อยู่ในข้อความ)
+            // The rest is text (may contain , in the text)
             const text = parts.slice(8).join(',');
             
             if (coordinates.length === 8) {
@@ -854,7 +866,7 @@ useEffect(() => {
         console.error(err);
       } finally {
         setImporting(false);
-        // ล้างค่า input file เพื่อให้สามารถเลือกไฟล์เดิมได้อีก
+        // Clear input file value so same file can be selected again
         event.target.value = '';
       }
     };
@@ -867,6 +879,7 @@ useEffect(() => {
     
     reader.readAsText(file);
   };
+  
   const formatCoordinates = (coordinates) => {
     if (!coordinates || coordinates.length < 4) return 'Invalid coordinates';
     
@@ -911,7 +924,7 @@ const renderModeButtons = () => {
         }`}
         title="Select Mode (ESC)"
       >
-        <FaMousePointer className="mr-1" /> เลือก
+        <FaMousePointer className="mr-1" /> Select
         
       </button>
       <button
@@ -923,7 +936,7 @@ const renderModeButtons = () => {
         }`}
         title={`Rectangle Mode (${shortcutText})`}
       >
-        <FaPlus className="mr-1" /> สี่เหลี่ยม
+        <FaPlus className="mr-1" /> Rectangle
         
       </button>
       <button
@@ -933,7 +946,7 @@ const renderModeButtons = () => {
         }`}
         title="Toggle Bounding Boxes Visibility (Cmd+H / Ctrl+H)"
       >
-        {showBoundingBoxes ? '👁️' : '🙈'} {showBoundingBoxes ? 'แสดงกล่อง' : 'ซ่อนกล่อง'}
+        {showBoundingBoxes ? '👁️' : '🙈'} {showBoundingBoxes ? 'Show Boxes' : 'Hide Boxes'}
         
       </button>
     </div>
@@ -955,11 +968,11 @@ const renderModeButtons = () => {
           {/* Keyboard shortcuts help */}
           <div className="text-sm text-gray-600 mr-4">
             <div className="bg-gray-100 px-2 py-1 rounded text-xs">
-              คีย์ลัด: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (สี่เหลี่ยม) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (ซ่อน/แสดงกล่อง) | ESC (เลือก)
+              Shortcuts: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (Rectangle) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (Hide/Show Boxes) | ESC (Select)
             </div>
           </div>
           
-          {/* ปุ่ม Snap All */}
+          {/* Snap All button */}
           {image && labels.length > 0 && (
             <button 
               onClick={snapAllBoundingBoxes}
@@ -977,7 +990,7 @@ const renderModeButtons = () => {
             </button>
           )}
           
-          {/* ปุ่ม Export และ Import */}
+          {/* Export and Import buttons */}
           {image && (
             <div className="flex mr-2">
               <button 
@@ -1174,7 +1187,7 @@ const renderModeButtons = () => {
                           Label {index + 1}
                         </span>
                         <div className="flex space-x-1">
-                          {/* ปุ่ม Snap สำหรับแต่ละ label */}
+                          {/* Snap button for each label */}
                           <button 
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1208,7 +1221,7 @@ const renderModeButtons = () => {
                       />
                       <div className="mt-2 text-xs text-gray-500 break-words">
                         <details>
-                          <summary>พิกัด</summary>
+                          <summary>Coordinates</summary>
                           <div className="mt-1 p-1 bg-gray-100 rounded">
                             {formatCoordinates(label.coordinates)}
                           </div>

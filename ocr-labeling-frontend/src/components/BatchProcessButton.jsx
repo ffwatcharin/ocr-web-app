@@ -15,7 +15,7 @@ const BatchProcessButton = ({ images, onProcessComplete }) => {
     setError(null);
 
     try {
-      // ส่งเฉพาะ path ของรูปภาพไปประมวลผล
+      // Send only image paths for processing
       const imagePaths = images.map(img => img.path);
       
       const response = await api.post('/batch-process-images', imagePaths);
@@ -27,7 +27,7 @@ const BatchProcessButton = ({ images, onProcessComplete }) => {
       }
     } catch (err) {
       console.error('Error processing images:', err);
-      setError('เกิดข้อผิดพลาดในการประมวลผลรูปภาพ');
+      setError('An error occurred while processing images');
     } finally {
       setProcessing(false);
       setProgress(100);
@@ -48,19 +48,19 @@ const BatchProcessButton = ({ images, onProcessComplete }) => {
         {processing ? (
           <>
             <FaSpinner className="animate-spin mr-2" />
-            กำลังประมวลผล... {progress > 0 ? `${progress}%` : ''}
+            Processing... {progress > 0 ? `${progress}%` : ''}
           </>
         ) : (
           <>
             {progress === 100 ? (
               <>
                 <FaCheck className="mr-2" />
-                เสร็จสิ้น
+                Completed
               </>
             ) : (
               <>
                 <FaPlay className="mr-2" />
-                ประมวลผลรูปภาพทั้งหมด
+                Process All Images
               </>
             )}
           </>

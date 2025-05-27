@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FaUpload, FaImage, FaCheck, FaTrash } from 'react-icons/fa';
 import api from '../utils/api';
 
-const FolderBrowser = ({ onPathChange, onImageSelect }) => {
+const FolderBrowser = ({ onPathChange, onImageSelect, onImagesUpload }) => {
   const [uploadedImages, setUploadedImages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -74,13 +74,18 @@ const FolderBrowser = ({ onPathChange, onImageSelect }) => {
     setUploadedImages(newUploadedImages);
     setLoading(false);
     
+    // Call callback to notify parent component
+    if (onImagesUpload) {
+      onImagesUpload(newUploadedImages);
+    }
+    
     if (uploadedCount > 0) {
       setSuccess(true);
       setTimeout(() => {
         setSuccess(false);
       }, 3000);
     } else {
-      setError('ไม่สามารถอัปโหลดรูปภาพได้');
+      setError('Unable to upload images');
     }
   };
 
@@ -103,6 +108,11 @@ const FolderBrowser = ({ onPathChange, onImageSelect }) => {
     else if (newImages.length > 0 && onImageSelect) {
       onImageSelect(newImages[0].path);
     }
+    
+    // Update parent component
+    if (onImagesUpload) {
+      onImagesUpload(newImages);
+    }
   };
 
   return (
@@ -115,10 +125,10 @@ const FolderBrowser = ({ onPathChange, onImageSelect }) => {
           <span className="flex flex-col items-center space-y-2">
             <FaUpload className="w-6 h-6 text-blue-600" />
             <span className="font-medium text-gray-600">
-              คลิกเพื่ออัปโหลดรูปภาพ
+              Click to upload images
             </span>
             <span className="text-xs text-gray-500">
-              รองรับไฟล์ PNG, JPG (เลือกได้หลายไฟล์)
+              Supports PNG, JPG (multiple files allowed)
             </span>
           </span>
           <input
@@ -138,7 +148,7 @@ const FolderBrowser = ({ onPathChange, onImageSelect }) => {
           <div className="w-full bg-gray-200 rounded-full h-2.5 mb-2">
             <div className="bg-blue-600 h-2.5 rounded-full" style={{ width: `${uploadProgress}%` }}></div>
           </div>
-          <p className="text-center text-sm text-gray-600">อัปโหลด {uploadProgress}%</p>
+          <p className="text-center text-sm text-gray-600">Uploading {uploadProgress}%</p>
         </div>
       )}
 
@@ -148,13 +158,13 @@ const FolderBrowser = ({ onPathChange, onImageSelect }) => {
 
       {success && !loading && (
         <div className="bg-green-100 text-green-800 p-2 rounded text-center mb-4">
-          <FaCheck className="inline mr-1" /> อัปโหลดเสร็จสมบูรณ์
+          <FaCheck className="inline mr-1" /> Upload completed
         </div>
       )}
 
       {uploadedImages.length > 0 && (
         <div className="mt-4">
-          <h3 className="font-medium mb-2">รูปภาพที่อัปโหลด ({uploadedImages.length})</h3>
+          <h3 className="font-medium mb-2">Uploaded Images ({uploadedImages.length})</h3>
           <div className="max-h-60 overflow-y-auto border rounded p-2">
             {uploadedImages.map((image, index) => (
               <div 

@@ -1,4 +1,4 @@
-# แก้ไขส่วน imports ด้านบน
+# Fix imports section at the top
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
@@ -37,16 +37,16 @@ create_tables()
 # CORS setup for development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # เปลี่ยนเป็น domain ที่ใช้งานจริงในโปรดักชัน
+    allow_origins=["*"],  # Change to actual domain in production
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # Initialize EasyOCR reader
-reader = easyocr.Reader(['th', 'en'])  # สามารถปรับภาษาตามต้องการ
+reader = easyocr.Reader(['th', 'en'])  # Can adjust languages as needed
 
-# Models (เหมือนเดิม)
+# Models (same as before)
 class FolderItem(BaseModel):
     name: str
     path: str
@@ -68,12 +68,12 @@ class SplitDatasetRequest(BaseModel):
     test_ratio: float
 
 def save_image_to_db(db: Session, filename: str, original_filename: str, file_path: str, file_data: bytes, file_size: int, width: int, height: int, mime_type: str):
-    """บันทึกข้อมูลรูปภาพลง database พร้อมไฟล์"""
+    """Save image data to database including file data"""
     db_image = Image(
         filename=filename,
         original_filename=original_filename,
         file_path=file_path,
-        file_data=file_data,  # ✅ เพิ่ม file_data
+        file_data=file_data,  # ✅ Add file_data
         file_size=file_size,
         width=width,
         height=height,
@@ -85,9 +85,9 @@ def save_image_to_db(db: Session, filename: str, original_filename: str, file_pa
     return db_image
 
 def get_image_info_from_file(file_path: str):
-    """ดึงข้อมูลรูปภาพจากไฟล์"""
+    """Extract image information from file"""
     try:
-        with PILImage.open(file_path) as img:  # ✅ ใช้ PILImage (PIL library)
+        with PILImage.open(file_path) as img:  # ✅ Use PILImage (PIL library)
             width, height = img.size
             return width, height
     except Exception as e:
@@ -95,7 +95,7 @@ def get_image_info_from_file(file_path: str):
         return None, None
 
 def save_ocr_result_to_db(db: Session, image_id: int, model_name: str, extracted_text: str, confidence: float, bounding_boxes: list, processing_time_ms: int):
-    """บันทึกผลลัพธ์ OCR ลง database"""
+    """Save OCR results to database"""
     db_ocr_result = OCRResult(
         image_id=image_id,
         model_name=model_name,
@@ -110,7 +110,7 @@ def save_ocr_result_to_db(db: Session, image_id: int, model_name: str, extracted
     return db_ocr_result
 
 def save_ground_truth_to_db(db: Session, image_id: int, filename: str, content: str, file_path: str):
-    """บันทึก Ground Truth ลง database"""
+    """Save Ground Truth to database"""
     db_ground_truth = GroundTruth(
         image_id=image_id,
         filename=filename,
@@ -122,9 +122,9 @@ def save_ground_truth_to_db(db: Session, image_id: int, filename: str, content: 
     db.refresh(db_ground_truth)
     return db_ground_truth
 
-# เพิ่มฟังก์ชันเหล่านี้ใน main.py (หลัง imports)
+# Add these functions in main.py (after imports)
 
-# ฟังก์ชันสำหรับทำความสะอาดและปรับปรุง Ground Truth
+# Function to clean and improve Ground Truth
 def clean_ground_truth(ground_truth_text):
     """Clean and extract text from ground truth that might contain coordinates"""
     if not ground_truth_text:
@@ -135,33 +135,33 @@ def clean_ground_truth(ground_truth_text):
     
 
     if re.match(r'^[\d,\s]+,', cleaned):
-        # แยกโดยใช้ comma และเอาส่วนที่ไม่ใช่ตัวเลข
+        # Split by comma and take non-numeric parts
         parts = cleaned.split(',')
         text_parts = []
         
         for part in parts:
             part = part.strip()
-            # ถ้าส่วนนี้ไม่ใช่ตัวเลขทั้งหมด ให้ถือว่าเป็นข้อความ
+            # If this part is not all digits, consider it as text
             if not part.isdigit() and part:
                 text_parts.append(part)
         
         if text_parts:
             return ' '.join(text_parts)
     
-    # Pattern 2: ถ้าไม่มี coordinates ให้ใช้ข้อความทั้งหมด
+    # Pattern 2: If no coordinates, use entire text
     return cleaned
 
-# ฟังก์ชันสำหรับ normalize ข้อความสำหรับการเปรียบเทียบ
+# Function to normalize text for comparison
 def normalize_text_for_comparison(text):
     """Normalize text for fair comparison"""
     if not text:
         return ""
     
-    # ลบ whitespace เกิน
+    # Remove excess whitespace
     normalized = re.sub(r'\s+', ' ', text.strip())
     
-    # ลบ special characters ที่ไม่จำเป็น (เฉพาะที่ไม่ส่งผลต่อความหมาย)
-    # normalized = re.sub(r'[^\w\s]', '', normalized)  # ใช้ถ้าต้องการลบ punctuation
+    # Remove unnecessary special characters (only those that don't affect meaning)
+    # normalized = re.sub(r'[^\w\s]', '', normalized)  # Use if you want to remove punctuation
     
     return normalized
 
@@ -203,13 +203,13 @@ def browse_folder(path: str = ""):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# แทนที่ endpoints เหล่านี้ในไฟล์ main.py
+# Replace these endpoints in main.py
 
 @app.get("/image/{path:path}")
 def get_image(path: str, db: Session = Depends(get_db)):
-    """Return image file - รองรับทั้งจาก database และไฟล์"""
+    """Return image file - supports both database and file"""
     try:
-        # ถ้าเป็น database path
+        # If it's a database path
         if path.startswith("database://"):
             # Extract image ID
             if path.startswith("database://") and path[11:].isdigit():
@@ -218,7 +218,7 @@ def get_image(path: str, db: Session = Depends(get_db)):
             else:
                 raise HTTPException(status_code=404, detail="Invalid database path")
         
-        # ถ้าเป็นไฟล์ปกติ (backward compatibility)
+        # If it's a regular file (backward compatibility)
         if os.path.exists(path):
             return FileResponse(path)
         
@@ -226,22 +226,22 @@ def get_image(path: str, db: Session = Depends(get_db)):
         
     except Exception as e:
         print(f"Error serving image {path}: {str(e)}")
-        raise HTTPException(status_code=404, detail="Image not found")  # ✅ แก้ไข closing parenthesis
+        raise HTTPException(status_code=404, detail="Image not found")
 
 @app.delete("/images/{image_id}")
 def delete_image(image_id: int, db: Session = Depends(get_db)):
-    """ลบรูปภาพจาก database และไฟล์"""
+    """Delete image from database and file"""
     try:
         image = db.query(Image).filter(Image.id == image_id).first()
         
         if not image:
             raise HTTPException(status_code=404, detail="Image not found")
         
-        # ลบไฟล์จาก filesystem (ถ้ามี)
+        # Delete file from filesystem (if exists)
         if image.file_path and os.path.exists(image.file_path):
             os.remove(image.file_path)
         
-        # ลบ record จาก database
+        # Delete record from database
         db.delete(image)
         db.commit()
         
@@ -251,25 +251,25 @@ def delete_image(image_id: int, db: Session = Depends(get_db)):
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))  # ✅ เพิ่ม return statement
+        raise HTTPException(status_code=500, detail=str(e))
 
-# แทนที่ endpoint /upload-image ด้วยโค้ดนี้
+# Replace /upload-image endpoint with this code
 
-# แทนที่ endpoint /upload-image ด้วยเวอร์ชันที่ง่ายกว่า
+# Replace /upload-image endpoint with simpler version
 
 @app.post("/upload-image")
 async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    """Upload an image file และบันทึกลง database"""
+    """Upload an image file and save to database"""
     try:
         print(f"=== UPLOAD DEBUG ===")
         print(f"File: {file.filename}")
         print(f"Content Type: {file.content_type}")
         
-        # ตรวจสอบว่าเป็นไฟล์รูปภาพหรือไม่
+        # Check if it's an image file
         if not file.content_type or not file.content_type.startswith('image/'):
             raise HTTPException(status_code=400, detail="File must be an image")
         
-        # อ่านข้อมูลไฟล์
+        # Read file data
         file_content = await file.read()
         file_size = len(file_content)
         print(f"File size: {file_size} bytes")
@@ -277,7 +277,7 @@ async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_d
         if file_size == 0:
             raise HTTPException(status_code=400, detail="Empty file")
         
-        # Get image dimensions จาก memory
+        # Get image dimensions from memory
         nparr = np.frombuffer(file_content, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         
@@ -287,18 +287,18 @@ async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_d
         height, width = img.shape[:2]
         print(f"Image dimensions: {width}x{height}")
         
-        # สร้างชื่อไฟล์ unique
+        # Create unique filename
         unique_filename = f"{uuid.uuid4()}_{file.filename}"
         virtual_path = f"database://{unique_filename}"
         
-        # บันทึกลง database
+        # Save to database
         try:
             db_image = save_image_to_db(
                 db=db,
                 filename=unique_filename,
                 original_filename=file.filename,
                 file_path=virtual_path,
-                file_data=file_content,  # ✅ ส่ง file_data
+                file_data=file_content,  # ✅ Send file_data
                 file_size=file_size,
                 width=width,
                 height=height,
@@ -333,7 +333,7 @@ async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_d
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Upload error: {str(e)}")
 
-# เพิ่ม endpoint สำหรับอัปโหลดไฟล์ ground truth
+# Add endpoint for uploading ground truth files
 @app.post("/upload-ground-truth")
 async def upload_ground_truth(file: UploadFile = File(...)):
     """Upload a ground truth text file"""
@@ -357,7 +357,7 @@ async def upload_ground_truth(file: UploadFile = File(...)):
         with open(filename, "r", encoding="utf-8") as f:
             content = f.read()
         
-        # Debug: แสดงเนื้อหาของ Ground Truth
+        # Debug: Show Ground Truth content
         print(f"=== GROUND TRUTH UPLOAD DEBUG ===")
         print(f"Filename: {file.filename}")
         print(f"Content: '{content}'")
@@ -373,41 +373,41 @@ async def upload_ground_truth(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# แทนที่ endpoint /process-image ด้วยโค้ดนี้
+# Replace /process-image endpoint with this code
 
 @app.post("/process-image")
 async def process_image(image_path: str = Form(...), db: Session = Depends(get_db)):
-    """Process image with EasyOCR - รองรับทั้งไฟล์และ database path"""
+    """Process image with EasyOCR - supports both file and database path"""
     try:
         print(f"Processing image: {image_path}")  # Debug print
         
-        # ถ้าเป็น database path
+        # If it's a database path
         if image_path.startswith("database://"):
             # Extract image ID
             try:
                 image_id = int(image_path[11:])
                 print(f"Loading image from database ID: {image_id}")
                 
-                # ดึงรูปภาพจาก database
+                # Get image from database
                 db_image = db.query(Image).filter(Image.id == image_id).first()
                 if not db_image or not db_image.file_data:
                     raise HTTPException(status_code=404, detail=f"Image not found in database: {image_id}")
                 
-                # แปลง binary data เป็น OpenCV image
+                # Convert binary data to OpenCV image
                 nparr = np.frombuffer(db_image.file_data, np.uint8)
                 image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
                 
                 if image is None:
                     raise HTTPException(status_code=400, detail=f"Could not decode image from database: {image_id}")
                 
-                # ใช้ชื่อไฟล์จาก database
+                # Use filename from database
                 display_path = db_image.original_filename
                 
             except (ValueError, IndexError):
                 raise HTTPException(status_code=404, detail=f"Invalid database path: {image_path}")
         
         else:
-            # ไฟล์ปกติ (backward compatibility)
+            # Regular file (backward compatibility)
             if not os.path.exists(image_path):
                 raise HTTPException(status_code=404, detail=f"Image file not found: {image_path}")
             
@@ -465,7 +465,7 @@ async def process_image(image_path: str = Form(...), db: Session = Depends(get_d
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
 
-# เพิ่ม endpoint สำหรับประมวลผลรูปภาพหลายรูป
+# Add endpoint for batch processing multiple images
 @app.post("/batch-process-images")
 async def batch_process_images(image_paths: List[str]):
     """Process multiple images with EasyOCR"""
@@ -516,7 +516,7 @@ async def batch_process_images(image_paths: List[str]):
                     
                     # Return base64 image for preview only for the first few images
                     base64_image = None
-                    if len(results) < 5:  # ส่งรูป base64 กลับเฉพาะ 5 รูปแรก เพื่อไม่ให้ response ใหญ่เกินไป
+                    if len(results) < 5:  # Send base64 images back only for first 5 images to avoid large response
                         base64_image = get_base64_image(image)
                     
                     results.append({
@@ -549,18 +549,18 @@ async def batch_process_images(image_paths: List[str]):
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
 
-# ฟังก์ชันสำหรับคำนวณ CER (Character Error Rate) ที่ปรับปรุงแล้ว
+# Improved function to calculate CER (Character Error Rate)
 def calculate_cer(predicted_text, ground_truth):
     """Calculate Character Error Rate with proper normalization"""
     print(f"=== CER CALCULATION DEBUG ===")
     print(f"Original Ground Truth: '{ground_truth}'")
     print(f"Original Predicted: '{predicted_text}'")
     
-    # ทำความสะอาด ground truth
+    # Clean ground truth
     clean_gt = clean_ground_truth(ground_truth)
     print(f"Cleaned Ground Truth: '{clean_gt}'")
     
-    # Normalize ข้อความทั้งสอง
+    # Normalize both texts
     pred_normalized = normalize_text_for_comparison(predicted_text)
     truth_normalized = normalize_text_for_comparison(clean_gt)
     
@@ -575,30 +575,30 @@ def calculate_cer(predicted_text, ground_truth):
         print("Warning: Predicted text is empty")
         return 1.0
     
-    # คำนวณระยะห่าง Levenshtein
+    # Calculate Levenshtein distance
     distance = Levenshtein.distance(pred_normalized, truth_normalized)
     print(f"Levenshtein Distance: {distance}")
     print(f"Ground Truth Length: {len(truth_normalized)}")
     
-    # คำนวณ CER
+    # Calculate CER
     cer = distance / len(truth_normalized)
     print(f"Calculated CER: {cer}")
     print("=== END CER DEBUG ===\n")
     
     return round(cer, 4)
 
-# ฟังก์ชันสำหรับคำนวณ WER (Word Error Rate) ที่ปรับปรุงแล้ว
+# Improved function to calculate WER (Word Error Rate)
 def calculate_wer(predicted_text, ground_truth):
     """Calculate Word Error Rate with proper tokenization"""
     print(f"=== WER CALCULATION DEBUG ===")
     print(f"Original Ground Truth: '{ground_truth}'")
     print(f"Original Predicted: '{predicted_text}'")
     
-    # ทำความสะอาด ground truth
+    # Clean ground truth
     clean_gt = clean_ground_truth(ground_truth)
     print(f"Cleaned Ground Truth: '{clean_gt}'")
     
-    # Normalize ข้อความทั้งสอง
+    # Normalize both texts
     pred_normalized = normalize_text_for_comparison(predicted_text)
     truth_normalized = normalize_text_for_comparison(clean_gt)
     
@@ -613,30 +613,30 @@ def calculate_wer(predicted_text, ground_truth):
         print("Warning: Predicted text is empty")
         return 1.0
     
-    # แยกคำ (สำหรับภาษาไทยอาจต้องใช้ไลบรารีพิเศษ แต่ตอนนี้ใช้ split ธรรมดา)
+    # Split words (for Thai language might need special library, but for now use simple split)
     pred_words = pred_normalized.split()
     gt_words = truth_normalized.split()
     
     print(f"Predicted Words: {pred_words}")
     print(f"Ground Truth Words: {gt_words}")
     
-    # คำนวณระยะห่าง Levenshtein ระหว่างลิสต์คำ
+    # Calculate Levenshtein distance between word lists
     distance = Levenshtein.distance(pred_words, gt_words)
     print(f"Word Distance: {distance}")
     print(f"Ground Truth Word Count: {len(gt_words)}")
     
-    # คำนวณ WER
+    # Calculate WER
     wer = distance / len(gt_words) if len(gt_words) > 0 else 0.0
     print(f"Calculated WER: {wer}")
     print("=== END WER DEBUG ===\n")
     
     return round(wer, 4)
 
-# ฟังก์ชันสำหรับคำนวณ IoU (Intersection over Union)
+# Function to calculate IoU (Intersection over Union)
 def calculate_iou(box1, box2):
     """Calculate IoU between two bounding boxes in format [x1,y1,x2,y2,x3,y3,x4,y4]"""
-    # แปลงเป็นรูปแบบตาราง [x_min, y_min, x_max, y_max]
-    # สำหรับกล่องทั่วไป เราใช้ค่าต่ำสุดและสูงสุดจากจุดทั้งหมด
+    # Convert to rectangle format [x_min, y_min, x_max, y_max]
+    # For general boxes, we use minimum and maximum values from all points
     x1_min = min(box1[0], box1[2], box1[4], box1[6])
     y1_min = min(box1[1], box1[3], box1[5], box1[7])
     x1_max = max(box1[0], box1[2], box1[4], box1[6])
@@ -647,16 +647,16 @@ def calculate_iou(box1, box2):
     x2_max = max(box2[0], box2[2], box2[4], box2[6])
     y2_max = max(box2[1], box2[3], box2[5], box2[7])
     
-    # คำนวณพื้นที่ของกล่องแต่ละอัน
+    # Calculate area of each box
     area1 = (x1_max - x1_min) * (y1_max - y1_min)
     area2 = (x2_max - x2_min) * (y2_max - y2_min)
     
-    # คำนวณพื้นที่ที่ซ้อนทับกัน
+    # Calculate overlapping area
     x_overlap = max(0, min(x1_max, x2_max) - max(x1_min, x2_min))
     y_overlap = max(0, min(y1_max, y2_max) - max(y1_min, y2_min))
     overlap_area = x_overlap * y_overlap
     
-    # คำนวณ IoU
+    # Calculate IoU
     union_area = area1 + area2 - overlap_area
     iou = overlap_area / union_area if union_area > 0 else 0
     
@@ -806,16 +806,16 @@ def split_dataset(request: SplitDatasetRequest):
 async def save_ocr_edit(image_path: str = Form(...), edited_text: str = Form(...)):
     """Save edited OCR text for an image"""
     try:
-        # สร้างไดเรกทอรี่สำหรับเก็บข้อมูลที่แก้ไข
+        # Create directory for storing edited data
         edited_dir = "edited_ocr"
         os.makedirs(edited_dir, exist_ok=True)
         
-        # สร้างไฟล์สำหรับเก็บข้อความที่แก้ไข
+        # Create file for storing edited text
         filename = os.path.basename(image_path)
         base_filename = os.path.splitext(filename)[0]
         edit_path = os.path.join(edited_dir, f"{base_filename}_edited.txt")
         
-        # บันทึกข้อความที่แก้ไข
+        # Save edited text
         with open(edit_path, 'w', encoding='utf-8') as f:
             f.write(edited_text)
         
@@ -834,7 +834,7 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
         
         models_list = json.loads(models)
         
-        # อ่านไฟล์รูปภาพ
+        # Read image file
         image_content = await image.read()
         nparr = np.frombuffer(image_content, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
@@ -842,25 +842,25 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
         if img is None:
             raise HTTPException(status_code=400, detail="Could not read image")
         
-        # ผลลัพธ์จากแต่ละโมเดล
+        # Results from each model
         results = {}
         metrics = {}
         
-        # ประมวลผลทุกโมเดลที่เลือก
+        # Process all selected models
         for model in models_list:
             print(f"\n--- Processing with {model} ---")
             start_time = time.time()
             
             if model == "easyocr":
-                # ใช้ EasyOCR
+                # Use EasyOCR
                 ocr_result = reader.readtext(img)
                 text = "\n".join([detection[1] for detection in ocr_result])
                 boxes = [detection[0] for detection in ocr_result]
                 print(f"EasyOCR result: '{text}'")
             elif model == "tesseract":
-                # ใช้ Tesseract
+                # Use Tesseract
                 text = pytesseract.image_to_string(img, lang='tha+eng').strip()
-                # ดึงข้อมูล bounding boxes จาก Tesseract
+                # Get bounding boxes data from Tesseract
                 boxes_data = pytesseract.image_to_data(img, lang='tha+eng', output_type=pytesseract.Output.DICT)
                 boxes = []
                 for i in range(len(boxes_data['text'])):
@@ -877,11 +877,11 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
             end_time = time.time()
             runtime_ms = int((end_time - start_time) * 1000)
             
-            # แปลง boxes ให้อยู่ในรูปแบบเดียวกันสำหรับส่งกลับ
+            # Convert boxes to same format for return
             flat_boxes = []
             for box in boxes:
-                # box มีรูปแบบ [[x1,y1], [x2,y2], [x3,y3], [x4,y4]]
-                # แปลงเป็น [x1,y1,x2,y2,x3,y3,x4,y4]
+                # box has format [[x1,y1], [x2,y2], [x3,y3], [x4,y4]]
+                # convert to [x1,y1,x2,y2,x3,y3,x4,y4]
                 flat_box = [int(coord) for point in box for coord in point]
                 flat_boxes.append(flat_box)
             
@@ -895,7 +895,7 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
         
         print(f"\nGround truth for metrics calculation: '{ground_truth}'")
         
-        # คำนวณ metrics หากมี ground truth
+        # Calculate metrics if ground truth exists
         if ground_truth and ground_truth.strip():
             print("\n=== CALCULATING METRICS ===")
             for model, result in results.items():
@@ -905,9 +905,9 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
                 cer = calculate_cer(pred_text, ground_truth)
                 wer = calculate_wer(pred_text, ground_truth)
                 
-                # คำนวณค่า iou (ในกรณีนี้เราไม่มี ground truth boxes จริง)
-                # ใช้ค่าสมมติหรือคำนวณจากข้อมูลที่มี
-                iou = 0.85  # ค่าสมมติ หรือสามารถคำนวณจากข้อมูลจริงได้
+                # Calculate iou (in this case we don't have real ground truth boxes)
+                # Use dummy value or calculate from available data
+                iou = 0.85  # Dummy value or can calculate from real data
                 
                 metrics[model] = {
                     "cer": cer,
@@ -922,7 +922,7 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
         else:
             print("No ground truth provided - skipping metrics calculation\n")
         
-        # แปลงรูปภาพเป็น base64 สำหรับแสดงผล
+        # Convert image to base64 for display
         base64_image = get_base64_image(img)
         
         response_data = {
@@ -948,7 +948,7 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
 
-# เพิ่มเติมฟังก์ชันสำหรับจัดการไฟล์ Ground Truth
+# Additional functions for managing Ground Truth files
 @app.get("/list-ground-truth")
 def list_ground_truth():
     """List all ground truth files"""
@@ -998,12 +998,10 @@ def get_ground_truth(filename: str):
         if isinstance(e, HTTPException):
             raise e
         raise HTTPException(status_code=500, detail=str(e))
-    
-
 
 @app.get("/images")
 def get_all_images(db: Session = Depends(get_db)):
-    """ดึงข้อมูลรูปภาพทั้งหมดจาก database"""
+    """Get all image data from database"""
     try:
         images = db.query(Image).order_by(Image.upload_date.desc()).all()
         
@@ -1030,7 +1028,7 @@ def get_all_images(db: Session = Depends(get_db)):
 
 @app.get("/images/{image_id}")
 def get_image_by_id(image_id: int, db: Session = Depends(get_db)):
-    """ดึงข้อมูลรูปภาพตาม ID"""
+    """Get image data by ID"""
     try:
         image = db.query(Image).filter(Image.id == image_id).first()
         
@@ -1054,33 +1052,9 @@ def get_image_by_id(image_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.delete("/images/{image_id}")
-def delete_image(image_id: int, db: Session = Depends(get_db)):
-    """ลบรูปภาพจาก database และไฟล์"""
-    try:
-        image = db.query(Image).filter(Image.id == image_id).first()
-        
-        if not image:
-            raise HTTPException(status_code=404, detail="Image not found")
-        
-        # ลบไฟล์จาก filesystem
-        if os.path.exists(image.file_path):
-            os.remove(image.file_path)
-        
-        # ลบ record จาก database
-        db.delete(image)
-        db.commit()
-        
-        return {"success": True, "message": f"Image {image_id} deleted successfully"}
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        
 @app.get("/image-from-db/{image_id}")
 def get_image_from_database(image_id: int, db: Session = Depends(get_db)):
-    """ดึงไฟล์รูปภาพจาก database"""
+    """Get image file from database"""
     try:
         image = db.query(Image).filter(Image.id == image_id).first()
         
@@ -1090,7 +1064,7 @@ def get_image_from_database(image_id: int, db: Session = Depends(get_db)):
         if not image.file_data:
             raise HTTPException(status_code=404, detail="Image file data not found")
         
-        # Return ไฟล์รูปภาพ
+        # Return image file
         return Response(
             content=image.file_data,
             media_type=image.mime_type,

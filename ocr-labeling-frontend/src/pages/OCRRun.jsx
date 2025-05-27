@@ -3,15 +3,15 @@ import api from '../utils/api';
 import { FaUpload, FaPlay, FaEdit, FaSave, FaChartBar, FaRegFilePdf, FaImage } from 'react-icons/fa';
 
 const OCRRun = () => {
-  // State สำหรับจัดการรูปภาพและผลลัพธ์
+  // State for managing images and results
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [ocrResults, setOcrResults] = useState([]);
   const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState(null);
-  const [selectedModels, setSelectedModels] = useState(['easyocr']); // ค่าเริ่มต้นเลือก EasyOCR
-  const [showGroundTruth, setShowGroundTruth] = useState(false); // สถานะการแสดง Ground Truth
+  const [selectedModels, setSelectedModels] = useState(['easyocr']); // Default to EasyOCR
+  const [showGroundTruth, setShowGroundTruth] = useState(false); // Ground Truth display state
   const [groundTruthFiles, setGroundTruthFiles] = useState([]);
-  const [activeResultIndex, setActiveResultIndex] = useState(0); // ตั้งค่าเริ่มต้นเป็น 0 เพื่อแสดงผลแรก
+  const [activeResultIndex, setActiveResultIndex] = useState(0); // Set default to 0 to show first result
   const [editMode, setEditMode] = useState(false);
   const [editedText, setEditedText] = useState('');
   const [activeModelTab, setActiveModelTab] = useState('');
@@ -22,111 +22,111 @@ const OCRRun = () => {
   const groundTruthInputRef = useRef(null);
   const resultsContainerRef = useRef(null);
   
-  // รายชื่อ models ที่รองรับ (เฉพาะ EasyOCR และ Tesseract)
+  // Supported models list (EasyOCR and Tesseract only)
   const availableModels = [
     { id: 'easyocr', name: 'EasyOCR' },
     { id: 'tesseract', name: 'Tesseract OCR' }
   ];
   
-  // ฟังก์ชันสำหรับตรวจสอบ Ground Truth
+  // Function to check Ground Truth
   const hasMatchingGroundTruth = (imageFileName, groundTruthFiles) => {
-    // ตรวจสอบว่า imageFileName ไม่เป็น undefined และเป็น string
+    // Check if imageFileName is not undefined and is a string
     if (!imageFileName || typeof imageFileName !== 'string') {
       return false;
     }
 
-    // ตรวจสอบว่า groundTruthFiles มีค่าและเป็น array
+    // Check if groundTruthFiles has value and is an array
     if (!groundTruthFiles || !Array.isArray(groundTruthFiles)) {
       return false;
     }
 
-    // หาตำแหน่งของจุดสุดท้ายเพื่อแยกนามสกุลไฟล์
+    // Find the last dot position to separate file extension
     const lastDotIndex = imageFileName.lastIndexOf('.');
     
-    // ถ้าไม่พบจุด ให้ใช้ชื่อไฟล์ทั้งหมด
+    // If no dot found, use the whole filename
     const imageBaseName = lastDotIndex !== -1 ? 
       imageFileName.substring(0, lastDotIndex) : 
       imageFileName;
 
-    // ตรวจสอบว่ามีไฟล์ Ground Truth ที่ตรงกับชื่อไฟล์ภาพหรือไม่
+    // Check if there's a Ground Truth file matching the image filename
     return groundTruthFiles.some(file => {
-      // ตรวจสอบว่า file.name มีค่าและเป็น string
+      // Check if file.name has value and is a string
       if (!file.name || typeof file.name !== 'string') {
         return false;
       }
       
-      // หาตำแหน่งของจุดสุดท้ายในชื่อไฟล์ Ground Truth
+      // Find the last dot position in Ground Truth filename
       const gtLastDotIndex = file.name.lastIndexOf('.');
       
-      // ถ้าไม่พบจุด ให้ใช้ชื่อไฟล์ทั้งหมด
+      // If no dot found, use the whole filename
       const gtBaseName = gtLastDotIndex !== -1 ? 
         file.name.substring(0, gtLastDotIndex) : 
         file.name;
         
-      // เปรียบเทียบชื่อพื้นฐานของไฟล์ภาพและไฟล์ Ground Truth
+      // Compare base names of image file and Ground Truth file
       return imageBaseName === gtBaseName;
     });
   };
 
-  // ฟังก์ชันสำหรับหาไฟล์ Ground Truth ที่ตรงกับชื่อไฟล์รูปภาพ
+  // Function to find matching Ground Truth file for image filename
   const findMatchingGroundTruthFile = (imageFileName, groundTruthFiles) => {
-    // ตรวจสอบว่า imageFileName ไม่เป็น undefined และเป็น string
+    // Check if imageFileName is not undefined and is a string
     if (!imageFileName || typeof imageFileName !== 'string') {
       return null;
     }
 
-    // ตรวจสอบว่า groundTruthFiles มีค่าและเป็น array
+    // Check if groundTruthFiles has value and is an array
     if (!groundTruthFiles || !Array.isArray(groundTruthFiles)) {
       return null;
     }
 
-    // หาตำแหน่งของจุดสุดท้ายเพื่อแยกนามสกุลไฟล์
+    // Find the last dot position to separate file extension
     const lastDotIndex = imageFileName.lastIndexOf('.');
     
-    // ถ้าไม่พบจุด ให้ใช้ชื่อไฟล์ทั้งหมด
+    // If no dot found, use the whole filename
     const imageBaseName = lastDotIndex !== -1 ? 
       imageFileName.substring(0, lastDotIndex) : 
       imageFileName;
 
-    // ค้นหาไฟล์ Ground Truth ที่ตรงกับชื่อไฟล์ภาพ
+    // Find Ground Truth file that matches the image filename
     return groundTruthFiles.find(file => {
-      // ตรวจสอบว่า file.name มีค่าและเป็น string
+      // Check if file.name has value and is a string
       if (!file.name || typeof file.name !== 'string') {
         return false;
       }
       
-      // หาตำแหน่งของจุดสุดท้ายในชื่อไฟล์ Ground Truth
+      // Find the last dot position in Ground Truth filename
       const gtLastDotIndex = file.name.lastIndexOf('.');
       
-      // ถ้าไม่พบจุด ให้ใช้ชื่อไฟล์ทั้งหมด
+      // If no dot found, use the whole filename
       const gtBaseName = gtLastDotIndex !== -1 ? 
         file.name.substring(0, gtLastDotIndex) : 
         file.name;
         
-      // เปรียบเทียบชื่อพื้นฐานของไฟล์ภาพและไฟล์ Ground Truth
+      // Compare base names of image file and Ground Truth file
       return imageBaseName === gtBaseName;
     });
   };
   
-  // ฟังก์ชันเปิด file dialog
+  // Function to open file dialog
   const handleFileSelect = () => {
     fileInputRef.current.click();
   };
   
-  // ฟังก์ชันเปิด file dialog สำหรับ Ground Truth
+  // Function to open file dialog for Ground Truth
   const handleGroundTruthSelect = () => {
     groundTruthInputRef.current.click();
   };
   
-  // ฟังก์ชันจัดการไฟล์ที่เลือก
+  // Function to handle selected files
   const handleFilesChange = (event) => {
     const files = Array.from(event.target.files);
     if (files.length === 0) return;
     
-    // ตรวจสอบว่าเป็นไฟล์รูปภาพเท่านั้น
+    // Check that they are image files only
     const imageFiles = files.filter(file => file.type.startsWith('image/'));
     
-    // Preview รูปภาพ
+    // Preview images
     const newSelectedFiles = imageFiles.map(file => ({
       file,
       name: file.name,
@@ -139,23 +139,23 @@ const OCRRun = () => {
     event.target.value = '';
   };
   
-  // ฟังก์ชันจัดการไฟล์ Ground Truth ที่เลือก
+  // Function to handle selected Ground Truth files
   const handleGroundTruthFilesChange = async (event) => {
     const files = Array.from(event.target.files);
     if (files.length === 0) return;
     
-    // ตรวจสอบว่าเป็นไฟล์ .txt เท่านั้น
+    // Check that they are .txt files only
     const txtFiles = files.filter(file => file.name.toLowerCase().endsWith('.txt'));
     
     if (txtFiles.length === 0) {
-      setMessage({ type: 'error', text: 'กรุณาเลือกไฟล์ .txt เท่านั้น' });
+      setMessage({ type: 'error', text: 'Please select .txt files only' });
       return;
     }
     
-    setMessage({ type: 'info', text: 'กำลังอัปโหลดไฟล์ Ground Truth...' });
+    setMessage({ type: 'info', text: 'Uploading Ground Truth files...' });
     
     try {
-      // อัปโหลดไฟล์ Ground Truth ทีละไฟล์
+      // Upload Ground Truth files one by one
       const uploadedFiles = [];
       
       for (const file of txtFiles) {
@@ -168,13 +168,13 @@ const OCRRun = () => {
           }
         });
         
-        // Debug: ตรวจสอบ Ground Truth ที่อัปโหลด
+        // Debug: Check uploaded Ground Truth
         console.log('=== GROUND TRUTH UPLOAD DEBUG ===');
         console.log('File name:', response.data.file_name);
         console.log('Content:', response.data.content);
         console.log('Content length:', response.data.content.length);
         
-        // เก็บข้อมูลที่ได้รับจาก API
+        // Store data received from API
         uploadedFiles.push({
           name: response.data.file_name,
           path: response.data.file_path,
@@ -184,38 +184,38 @@ const OCRRun = () => {
       
       setGroundTruthFiles(uploadedFiles);
       setShowGroundTruth(true);
-      setMessage({ type: 'success', text: `อัปโหลดไฟล์ Ground Truth สำเร็จ ${uploadedFiles.length} ไฟล์` });
+      setMessage({ type: 'success', text: `Successfully uploaded ${uploadedFiles.length} Ground Truth files` });
       
-      // เคลียร์ข้อความแจ้งเตือนหลัง 3 วินาที
+      // Clear notification after 3 seconds
       setTimeout(() => {
         setMessage(null);
       }, 3000);
       
     } catch (error) {
       console.error('Error uploading ground truth files:', error);
-      setMessage({ type: 'error', text: 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์ Ground Truth' });
+      setMessage({ type: 'error', text: 'Error uploading Ground Truth files' });
     }
     
-    // รีเซ็ตค่า input file
+    // Reset input file value
     event.target.value = '';
   };
   
-  // ฟังก์ชันลบรูปภาพที่เลือก
+  // Function to remove selected image
   const removeFile = (index) => {
     setSelectedFiles(prev => {
       const newFiles = [...prev];
-      // คืน URL object เพื่อลดการรั่วไหลของหน่วยความจำ
+      // Return URL object to reduce memory leaks
       URL.revokeObjectURL(newFiles[index].preview);
       newFiles.splice(index, 1);
       
-      // ถ้าลบรูปที่กำลังแสดงผล ให้เปลี่ยนไปแสดงรูปแรก
+      // If removing currently displayed image, change to show first image
       if (index === activeResultIndex && newFiles.length > 0) {
         setActiveResultIndex(0);
       } else if (index < activeResultIndex) {
-        // ถ้าลบรูปที่อยู่ก่อนรูปที่กำลังแสดง ให้ปรับ index ลง
+        // If removing image before currently displayed one, adjust index down
         setActiveResultIndex(prev => prev - 1);
       } else if (newFiles.length === 0) {
-        // ถ้าไม่มีรูปเหลือ
+        // If no images left
         setActiveResultIndex(-1);
       }
       
@@ -223,7 +223,7 @@ const OCRRun = () => {
     });
   };
   
-  // ฟังก์ชัน Toggle การเลือก model
+  // Function to toggle model selection
   const toggleModelSelection = (modelId) => {
     setSelectedModels(prev => {
       if (prev.includes(modelId)) {
@@ -234,17 +234,17 @@ const OCRRun = () => {
     });
   };
   
-  // ฟังก์ชันเลือกรูปภาพจากแถบด้านข้าง
+  // Function to select image from sidebar
   const selectResult = (index) => {
     setActiveResultIndex(index);
     
     if (resultsContainerRef.current) {
-      // เลื่อนไปที่ผลลัพธ์ที่เลือก
+      // Scroll to selected result
       resultsContainerRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   };
   
-  // ฟังก์ชันอัปเดต metrics เมื่อเปลี่ยนแท็บโมเดล
+  // Function to update metrics when changing model tab
   const updateActiveMetrics = (modelId) => {
     if (activeResultIndex >= 0 && ocrResults[activeResultIndex]) {
       const updatedResults = [...ocrResults];
@@ -263,15 +263,15 @@ const OCRRun = () => {
     }
   };
   
-  // ฟังก์ชันประมวลผล OCR
+  // Function to process OCR
   const processOCR = async () => {
     if (selectedFiles.length === 0) {
-      setMessage({ type: 'error', text: 'กรุณาเลือกรูปภาพอย่างน้อย 1 รูป' });
+      setMessage({ type: 'error', text: 'Please select at least 1 image' });
       return;
     }
     
     if (selectedModels.length === 0) {
-      setMessage({ type: 'error', text: 'กรุณาเลือกโมเดล OCR อย่างน้อย 1 โมเดล' });
+      setMessage({ type: 'error', text: 'Please select at least 1 OCR model' });
       return;
     }
     
@@ -279,13 +279,13 @@ const OCRRun = () => {
     setMessage(null);
     setOcrResults([]);
     
-    // ตั้งค่า activeModelTab ก่อนประมวลผล
+    // Set activeModelTab before processing
     if (!activeModelTab && selectedModels.length > 0) {
       setActiveModelTab(selectedModels[0]);
     }
     
     try {
-      // ส่งรูปภาพไปประมวลผลทีละรูป
+      // Send images for processing one by one
       const results = [];
       
       for (const fileData of selectedFiles) {
@@ -295,12 +295,12 @@ const OCRRun = () => {
         formData.append('image', fileData.file);
         formData.append('models', JSON.stringify(selectedModels));
         
-        // ถ้ามีการเลือกใช้ Ground Truth
+        // If Ground Truth is selected
         let groundTruthContent = null;
         let hasGroundTruth = false;
         
         if (showGroundTruth && groundTruthFiles.length > 0) {
-          // หา ground truth ที่ตรงกับชื่อไฟล์
+          // Find ground truth that matches filename
           const matchingGtFile = findMatchingGroundTruthFile(fileData.name, groundTruthFiles);
           
           if (matchingGtFile) {
@@ -314,7 +314,7 @@ const OCRRun = () => {
             console.log('Ground Truth content:', groundTruthContent);
             console.log('Ground Truth length:', groundTruthContent.length);
             
-            // ตรวจสอบ format ของ Ground Truth
+            // Check Ground Truth format
             if (groundTruthContent.includes(',')) {
               console.log('🤔 Ground Truth contains coordinates? Content:', groundTruthContent);
             }
@@ -325,23 +325,23 @@ const OCRRun = () => {
         
         const response = await api.post('/ocr-process', formData);
         
-        // Debug: ตรวจสอบ response จาก API
+        // Debug: Check response from API
         console.log('=== API RESPONSE DEBUG ===');
         console.log('Full response:', response.data);
         console.log('Metrics received:', response.data.metrics);
         console.log('Ground Truth in response:', response.data.ground_truth);
         console.log('Results:', response.data.results);
         
-        // ตรวจสอบว่ามี metrics หรือไม่
+        // Check if metrics exist
         if (!response.data.metrics && hasGroundTruth) {
           console.error('❌ No metrics returned despite having Ground Truth!');
           setMessage({ 
             type: 'warning', 
-            text: `ไม่พบการคำนวณ CER/WER สำหรับ ${fileData.name} - ตรวจสอบ Ground Truth format` 
+            text: `No CER/WER calculation found for ${fileData.name} - check Ground Truth format` 
           });
         }
         
-        // ตรวจสอบ CER/WER ที่ได้
+        // Check calculated CER/WER
         if (response.data.metrics) {
           selectedModels.forEach(modelId => {
             const metrics = response.data.metrics[modelId];
@@ -350,7 +350,7 @@ const OCRRun = () => {
               console.log(`${modelId} CER:`, metrics.cer);
               console.log(`${modelId} WER:`, metrics.wer);
               
-              // ตรวจสอบค่าที่ผิดปกติ
+              // Check for unusual values
               if (metrics.cer > 1) {
                 console.warn(`⚠️ Unusual CER value for ${modelId}:`, metrics.cer);
               }
@@ -363,7 +363,7 @@ const OCRRun = () => {
           });
         }
         
-        // แสดงการเปรียบเทียบข้อความ
+        // Show text comparison
         if (hasGroundTruth) {
           console.log('=== TEXT COMPARISON ===');
           console.log('Ground Truth sent:', groundTruthContent);
@@ -375,15 +375,15 @@ const OCRRun = () => {
           console.log('=== END TEXT COMPARISON ===');
         }
         
-        // เลือกโมเดลแรกที่เลือกเป็นค่าเริ่มต้น
+        // Select first selected model as default
         const defaultModel = activeModelTab || selectedModels[0];
         setActiveModelTab(defaultModel);
         
-        // จัดรูปแบบผลลัพธ์
+        // Format results
         const result = {
           image: fileData,
           ocrData: response.data,
-          // ใช้ metrics จากโมเดลที่เลือกในแท็บ หรือโมเดลแรกถ้ายังไม่ได้เลือก
+          // Use metrics from selected tab model, or first model if none selected yet
           metrics: response.data.metrics ? {
             cer: response.data.metrics[defaultModel]?.cer || 'N/A',
             wer: response.data.metrics[defaultModel]?.wer || 'N/A', 
@@ -405,41 +405,41 @@ const OCRRun = () => {
       }
       
       setOcrResults(results);
-      setActiveResultIndex(0); // แสดงผลแรกหลังจากประมวลผลเสร็จ
+      setActiveResultIndex(0); // Show first result after processing complete
       
-      // ตรวจสอบผลรวม
+      // Check summary
       const withGT = results.filter(r => r.hasGroundTruth).length;
       const withoutGT = results.length - withGT;
       
       if (withGT > 0 && withoutGT > 0) {
         setMessage({ 
           type: 'info', 
-          text: `ประมวลผลสำเร็จ: ${withGT} รูปมี Ground Truth, ${withoutGT} รูปไม่มี Ground Truth` 
+          text: `Processing successful: ${withGT} images with Ground Truth, ${withoutGT} images without Ground Truth` 
         });
       } else if (withGT === 0 && showGroundTruth) {
         setMessage({ 
           type: 'warning', 
-          text: 'ไม่พบ Ground Truth ที่ตรงกับรูปภาพใดๆ - CER/WER จะไม่สามารถคำนวณได้' 
+          text: 'No Ground Truth found matching any images - CER/WER cannot be calculated' 
         });
       } else {
-        setMessage({ type: 'success', text: `ประมวลผล OCR สำเร็จ ${selectedFiles.length} รูปภาพ` });
+        setMessage({ type: 'success', text: `Successfully processed OCR for ${selectedFiles.length} images` });
       }
       
     } catch (error) {
       console.error('OCR processing error:', error);
-      setMessage({ type: 'error', text: 'เกิดข้อผิดพลาดในการประมวลผล OCR' });
+      setMessage({ type: 'error', text: 'Error occurred during OCR processing' });
     } finally {
       setProcessing(false);
     }
   };
   
-  // ฟังก์ชันสำหรับเข้าสู่โหมดแก้ไขข้อความ
+  // Function to enter text edit mode
   const handleEditText = (index) => {
     setEditMode(true);
     setEditedText(ocrResults[index].editedText || '');
   };
   
-  // ฟังก์ชันบันทึกข้อความที่แก้ไข
+  // Function to save edited text
   const saveEditedText = async () => {
     if (activeResultIndex < 0 || activeResultIndex >= ocrResults.length) return;
     
@@ -447,7 +447,7 @@ const OCRRun = () => {
       const updatedResults = [...ocrResults];
       updatedResults[activeResultIndex].editedText = editedText;
       
-      // ส่งข้อมูลไปบันทึกที่ API
+      // Send data to API for saving
       const formData = new FormData();
       formData.append('image_path', updatedResults[activeResultIndex].image.name);
       formData.append('edited_text', editedText);
@@ -457,35 +457,35 @@ const OCRRun = () => {
       setOcrResults(updatedResults);
       setEditMode(false);
       
-      setMessage({ type: 'success', text: 'บันทึกข้อความที่แก้ไขสำเร็จ' });
+      setMessage({ type: 'success', text: 'Successfully saved edited text' });
       
-      // เคลียร์ข้อความหลัง 3 วินาที
+      // Clear message after 3 seconds
       setTimeout(() => {
         setMessage(null);
       }, 3000);
       
     } catch (error) {
       console.error('Error saving edited text:', error);
-      setMessage({ type: 'error', text: 'เกิดข้อผิดพลาดในการบันทึกข้อความที่แก้ไข' });
+      setMessage({ type: 'error', text: 'Error saving edited text' });
     }
   };
   
-  // ฟังก์ชันสำหรับสร้างรายงานผลลัพธ์ OCR เป็น PDF
+  // Function to generate OCR results report as PDF
   const generatePdfReport = () => {
-    setMessage({ type: 'info', text: 'กำลังสร้างรายงาน PDF...' });
+    setMessage({ type: 'info', text: 'Generating PDF report...' });
     
-    // สร้างตัวแทนรายการสร้าง PDF (ในโค้ดจริงจะต้องเรียกใช้ไลบรารี PDF เช่น jsPDF)
+    // Create PDF generation proxy (in real code would call PDF library like jsPDF)
     setTimeout(() => {
-      setMessage({ type: 'success', text: 'สร้างรายงาน PDF สำเร็จ' });
+      setMessage({ type: 'success', text: 'Successfully generated PDF report' });
       
-      // เคลียร์ข้อความหลัง 3 วินาที
+      // Clear message after 3 seconds
       setTimeout(() => {
         setMessage(null);
       }, 3000);
     }, 1500);
   };
   
-  // เคลียร์ URLs เมื่อคอมโพเนนต์ถูกทำลาย
+  // Clear URLs when component is destroyed
   useEffect(() => {
     return () => {
       selectedFiles.forEach(fileData => {
@@ -494,14 +494,14 @@ const OCRRun = () => {
     };
   }, [selectedFiles]);
   
-  // ตั้งค่า activeModelTab เมื่อ selectedModels เปลี่ยน
+  // Set activeModelTab when selectedModels changes
   useEffect(() => {
     if (selectedModels.length > 0 && !activeModelTab) {
       setActiveModelTab(selectedModels[0]);
     }
   }, [selectedModels, activeModelTab]);
   
-  // ฟังก์ชันสำหรับเปลี่ยนสีพื้นหลังตาม CER
+  // Function to get background color based on CER
   const getBackgroundColorForCER = (cer) => {
     if (cer === 'N/A') return 'bg-gray-100';
     const cerValue = parseFloat(cer);
@@ -511,18 +511,18 @@ const OCRRun = () => {
     return 'bg-red-100';
   };
   
-  // ฟังก์ชันเลือกแท็บโมเดล
+  // Function to select model tab
   const selectModelTab = (modelId) => {
     setActiveModelTab(modelId);
     updateActiveMetrics(modelId);
   };
   
-  // แสดงรายละเอียดเมทริกซ์
+  // Show metrics details
   const toggleMetricsDetails = () => {
     setShowMetricsDetails(!showMetricsDetails);
   };
   
-  // ฟังก์ชันแสดงผล metrics ที่ถูกต้องตามแท็บที่เลือก
+  // Function to display correct metrics according to selected tab
   const getCurrentMetrics = (result) => {
     if (!result.ocrData.metrics || !activeModelTab) {
       return result.metrics;
@@ -541,11 +541,11 @@ const OCRRun = () => {
     return result.metrics;
   };
   
-  // สร้างคอมโพเนนต์สำหรับแสดงผลลัพธ์ OCR (แบบแถบด้านข้าง)
+  // Create component to display OCR results (sidebar style)
   const renderOCRResults = () => {
     if (ocrResults.length === 0) return null;
     
-    // ตรวจสอบว่ามีผลลัพธ์ที่เลือกที่ถูกต้องหรือไม่
+    // Check if selected result is valid
     if (activeResultIndex < 0 || activeResultIndex >= ocrResults.length) {
       setActiveResultIndex(0);
       return null;
@@ -557,16 +557,16 @@ const OCRRun = () => {
     return (
       <div className="mt-6" ref={resultsContainerRef}>
         <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-bold">ผลลัพธ์ OCR ({ocrResults.length} รูปภาพ)</h3>
+          <h3 className="text-lg font-bold">OCR Results ({ocrResults.length} images)</h3>
         </div>
         
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-5 gap-4">
-          {/* แถบด้านข้างสำหรับเลือกรูปภาพ */}
+          {/* Sidebar for selecting images */}
           <div className="md:col-span-1 border rounded-lg p-3 h-fit">
-            <h4 className="font-medium mb-2">รูปภาพที่ประมวลผล</h4>
+            <h4 className="font-medium mb-2">Processed Images</h4>
             <div className="space-y-2 max-h-[600px] overflow-y-auto">
               {ocrResults.map((result, index) => {
-                // แสดง CER ตามโมเดลที่เลือกในแท็บ
+                // Show CER according to selected tab model
                 const displayMetrics = getCurrentMetrics(result);
                 
                 return (
@@ -598,7 +598,7 @@ const OCRRun = () => {
             </div>
           </div>
           
-          {/* แสดงผลลัพธ์รูปภาพที่เลือก */}
+          {/* Display results for selected image */}
           <div className="md:col-span-3 lg:col-span-4 border rounded-lg overflow-hidden">
             <div className="bg-gray-50 px-4 py-3 flex justify-between items-center border-b">
               <h4 className="font-medium">{activeResult.image.name}</h4>
@@ -607,20 +607,20 @@ const OCRRun = () => {
                   onClick={() => toggleMetricsDetails()}
                   className="flex items-center text-blue-600 hover:text-blue-800 mr-3"
                 >
-                  <FaChartBar className="mr-1" /> {showMetricsDetails ? 'ซ่อน' : 'แสดง'}รายละเอียดเมทริกซ์
+                  <FaChartBar className="mr-1" /> {showMetricsDetails ? 'Hide' : 'Show'} Metrics Details
                 </button>
                 <button
                   onClick={() => handleEditText(activeResultIndex)}
                   className="flex items-center text-blue-600 hover:text-blue-800"
                   disabled={editMode}
                 >
-                  <FaEdit className="mr-1" /> แก้ไขข้อความ
+                  <FaEdit className="mr-1" /> Edit Text
                 </button>
               </div>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
-              {/* แสดงรูปภาพ */}
+              {/* Display image */}
               <div>
                 <div className="aspect-w-16 aspect-h-9 mb-2">
                   <img 
@@ -630,7 +630,7 @@ const OCRRun = () => {
                   />
                 </div>
                 
-                {/* แสดงข้อมูล Metrics */}
+                {/* Display Metrics data */}
                 <div className="grid grid-cols-2 gap-2 mt-2">
                   <div className={`p-2 rounded ${getBackgroundColorForCER(currentMetrics.cer)}`}>
                     <span className="text-sm font-medium block">Character Error Rate</span>
@@ -650,10 +650,10 @@ const OCRRun = () => {
                   </div>
                 </div>
                 
-                {/* แสดงรายละเอียดเมทริกซ์เพิ่มเติม */}
+                {/* Show additional metrics details */}
                 {showMetricsDetails && activeResult.ocrData.metrics && (
                   <div className="mt-3 border rounded p-3 bg-blue-50">
-                    <h5 className="font-medium mb-2">รายละเอียดเมทริกซ์แต่ละโมเดล</h5>
+                    <h5 className="font-medium mb-2">Metrics Details for Each Model</h5>
                     <div className="space-y-2 text-sm">
                       {selectedModels.map(modelId => {
                         const metrics = activeResult.ocrData?.metrics?.[modelId] || {};
@@ -674,24 +674,24 @@ const OCRRun = () => {
                   </div>
                 )}
                 
-                {/* แสดงสถานะ Ground Truth */}
+                {/* Show Ground Truth status */}
                 {activeResult.hasGroundTruth ? (
                   <div className="mt-2 p-2 bg-green-100 text-green-800 rounded text-sm">
-                    ✅ มี Ground Truth - สามารถคำนวณ CER/WER ได้
+                    ✅ Has Ground Truth - CER/WER can be calculated
                   </div>
                 ) : (
                   <div className="mt-2 p-2 bg-gray-100 text-gray-600 rounded text-sm">
-                    ⚠️ ไม่มี Ground Truth - ไม่สามารถคำนวณ CER/WER ได้
+                    ⚠️ No Ground Truth - CER/WER cannot be calculated
                   </div>
                 )}
               </div>
               
-              {/* แสดงผลลัพธ์ข้อความ */}
+              {/* Display text results */}
               <div>
-                {/* ถ้าอยู่ในโหมดแก้ไขและเป็นผลลัพธ์ที่กำลังแก้ไข */}
+                {/* If in edit mode and this is the result being edited */}
                 {editMode ? (
                   <div className="mb-4">
-                    <label className="block text-sm font-medium mb-1">แก้ไขข้อความ</label>
+                    <label className="block text-sm font-medium mb-1">Edit Text</label>
                     <textarea
                       className="w-full h-32 p-2 border rounded focus:ring-2 focus:ring-blue-500"
                       value={editedText}
@@ -702,43 +702,43 @@ const OCRRun = () => {
                         onClick={() => setEditMode(false)}
                         className="px-3 py-1 mr-2 rounded border"
                       >
-                        ยกเลิก
+                        Cancel
                       </button>
                       <button
                         onClick={saveEditedText}
                         className="px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 flex items-center"
                       >
-                        <FaSave className="mr-1" /> บันทึก
+                        <FaSave className="mr-1" /> Save
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div>
-                    {/* แสดงข้อความที่แก้ไข (หรือข้อความต้นฉบับหากยังไม่ได้แก้ไข) */}
+                    {/* Show edited text (or original text if not edited) */}
                     <div className="mb-4">
-                      <h5 className="font-medium mb-1">ข้อความที่ได้ (โมเดล: {availableModels.find(m => m.id === activeModelTab)?.name})</h5>
+                      <h5 className="font-medium mb-1">Extracted Text (Model: {availableModels.find(m => m.id === activeModelTab)?.name})</h5>
                       <div className="p-3 bg-blue-50 rounded min-h-[80px] whitespace-pre-wrap">
-                        {activeResult.modelResults[activeModelTab]?.text || activeResult.editedText || 'ไม่พบข้อความ'}
+                        {activeResult.modelResults[activeModelTab]?.text || activeResult.editedText || 'No text found'}
                       </div>
                     </div>
                     
-                    {/* แสดง Ground Truth ถ้ามี */}
+                    {/* Show Ground Truth if available */}
                     {activeResult.hasGroundTruth && activeResult.groundTruth && (
                       <div className="mb-4">
                         <h5 className="font-medium mb-1">Ground Truth</h5>
                         <div className="p-3 bg-green-50 rounded min-h-[80px] whitespace-pre-wrap">
-                          {activeResult.groundTruth || 'ไม่มี Ground Truth'}
+                          {activeResult.groundTruth || 'No Ground Truth'}
                         </div>
                       </div>
                     )}
                   </div>
                 )}
                 
-                {/* แสดงผลลัพธ์จากแต่ละโมเดล - แท็บสำหรับเลือกโมเดล */}
+                {/* Show results from each model - tabs for selecting model */}
                 <div className="mt-4">
-                  <h5 className="font-medium mb-2">ผลลัพธ์จากแต่ละโมเดล</h5>
+                  <h5 className="font-medium mb-2">Results from Each Model</h5>
                   
-                  {/* แท็บสำหรับเลือกโมเดล */}
+                  {/* Tabs for selecting model */}
                   <div className="flex border-b mb-3">
                     {selectedModels.map(modelId => (
                       <button
@@ -755,7 +755,7 @@ const OCRRun = () => {
                     ))}
                   </div>
                   
-                  {/* แสดงผลลัพธ์ตามโมเดลที่เลือก */}
+                  {/* Show results according to selected model */}
                   {selectedModels.map(modelId => (
                     <div
                       key={modelId}
@@ -784,15 +784,15 @@ const OCRRun = () => {
                         </div>
                       </div>
                       <div className="mt-1 whitespace-pre-wrap bg-gray-50 p-2 rounded">
-                        {activeResult.modelResults[modelId]?.text || 'ไม่พบข้อความ'}
+                        {activeResult.modelResults[modelId]?.text || 'No text found'}
                       </div>
                       
-                      {/* แสดงข้อมูล Bounding Boxes ถ้ามี */}
+                      {/* Show Bounding Boxes data if available */}
                       {activeResult.modelResults[modelId]?.boxes && (
                         <div className="mt-3">
                           <details>
                             <summary className="text-sm font-medium cursor-pointer">
-                              แสดงพิกัด Bounding Boxes ({activeResult.modelResults[modelId].boxes.length} boxes)
+                              Show Bounding Box Coordinates ({activeResult.modelResults[modelId].boxes.length} boxes)
                             </summary>
                             <div className="mt-2 text-sm bg-gray-50 p-2 rounded overflow-x-auto max-h-32 overflow-y-auto">
                               <pre>{JSON.stringify(activeResult.modelResults[modelId].boxes, null, 2)}</pre>
@@ -815,7 +815,7 @@ const OCRRun = () => {
     <div className="container mx-auto px-4 py-8">
       <h2 className="text-2xl font-bold mb-6">OCR Run</h2>
       
-      {/* แสดงข้อความแจ้งเตือน */}
+      {/* Show notification messages */}
       {message && (
         <div className={`mb-4 p-3 rounded ${
           message.type === 'success' ? 'bg-green-100 text-green-800' : 
@@ -829,7 +829,7 @@ const OCRRun = () => {
       
       <div className="bg-white p-6 rounded-lg shadow-md">
         <div className="mb-6">
-          <h3 className="text-lg font-bold mb-3">1. เลือกโมเดล OCR</h3>
+          <h3 className="text-lg font-bold mb-3">1. Select OCR Model</h3>
           <div className="flex flex-wrap gap-2">
             {availableModels.map(model => (
               <button
@@ -846,19 +846,19 @@ const OCRRun = () => {
             ))}
           </div>
           <p className="mt-2 text-sm text-gray-600">
-            เลือกโมเดลที่ต้องการใช้ในการประมวลผล OCR (สามารถเลือกได้มากกว่า 1 โมเดล)
+            Select the models you want to use for OCR processing (can select more than 1 model)
           </p>
         </div>
         
         <div className="mb-6">
-          <h3 className="text-lg font-bold mb-3">2. อัพโหลดรูปภาพ</h3>
+          <h3 className="text-lg font-bold mb-3">2. Upload Images</h3>
           <div className="flex items-center">
             <button
               onClick={handleFileSelect}
               className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 flex items-center"
               disabled={processing}
             >
-              <FaUpload className="mr-2" /> เลือกรูปภาพ
+              <FaUpload className="mr-2" /> Select Images
             </button>
             
             <input
@@ -870,7 +870,7 @@ const OCRRun = () => {
               className="hidden"
             />
             
-            {/* ตัวเลือกใช้ Ground Truth */}
+            {/* Option to use Ground Truth */}
             <div className="ml-4">
               <label className="inline-flex items-center">
                 <input
@@ -879,11 +879,11 @@ const OCRRun = () => {
                   onChange={() => setShowGroundTruth(!showGroundTruth)}
                   className="form-checkbox h-5 w-5 text-blue-600"
                 />
-                <span className="ml-2">ใช้ Ground Truth</span>
+                <span className="ml-2">Use Ground Truth</span>
               </label>
             </div>
             
-            {/* ปุ่มอัพโหลด Ground Truth */}
+            {/* Ground Truth upload button */}
             {showGroundTruth && (
               <button
                 onClick={handleGroundTruthSelect}
@@ -904,26 +904,26 @@ const OCRRun = () => {
             />
           </div>
           
-          {/* คำอธิบายเกี่ยวกับ Ground Truth */}
+          {/* Description about Ground Truth */}
           {showGroundTruth && (
             <div className="mt-2">
               <p className="text-sm text-gray-600 mb-1">
-                อัพโหลดไฟล์ .txt ที่มีชื่อไฟล์ตรงกับรูปภาพ (ไม่รวมนามสกุล) เพื่อใช้เป็น Ground Truth
+                Upload .txt files with filenames matching the images (without extension) to use as Ground Truth
               </p>
               <p className="text-sm text-gray-600 mb-1">
-                <span className="font-medium">รูปแบบ Ground Truth:</span> ข้อความธรรมดาในไฟล์ .txt (ไม่ควรมี coordinates)
+                <span className="font-medium">Ground Truth Format:</span> Plain text in .txt file (should not contain coordinates)
               </p>
               <p className="text-sm text-red-600">
-                <span className="font-medium">หมายเหตุ:</span> หากไฟล์ Ground Truth มี coordinates และข้อความ เช่น "53,31,243,31,243,75,53,75,คอมพิวเตอร์" 
-                ระบบจะแยกเฉพาะข้อความออกมาใช้ในการคำนวณ CER/WER
+                <span className="font-medium">Note:</span> If Ground Truth file contains coordinates and text, e.g. "53,31,243,31,243,75,53,75,computer" 
+                the system will extract only the text for CER/WER calculation
               </p>
             </div>
           )}
           
-          {/* แสดงรายการไฟล์ที่เลือก */}
+          {/* Show list of selected files */}
           {selectedFiles.length > 0 && (
             <div className="mt-4">
-              <h4 className="font-medium mb-2">รูปภาพที่เลือก ({selectedFiles.length})</h4>
+              <h4 className="font-medium mb-2">Selected Images ({selectedFiles.length})</h4>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
                 {selectedFiles.map((fileData, index) => (
                   <div key={index} className="border rounded-md p-2 flex flex-col">
@@ -936,7 +936,7 @@ const OCRRun = () => {
                       <button
                         onClick={() => removeFile(index)}
                         className="absolute top-0 right-0 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center"
-                        title="ลบรูปภาพ"
+                        title="Remove image"
                       >
                         &times;
                       </button>
@@ -946,16 +946,16 @@ const OCRRun = () => {
                       {(fileData.size / 1024).toFixed(1)} KB
                     </div>
                     
-                    {/* แสดงว่ามี Ground Truth หรือไม่ */}
+                    {/* Show whether has Ground Truth or not */}
                     {showGroundTruth && (
                       <div className="mt-1">
                         {hasMatchingGroundTruth(fileData.name, groundTruthFiles) ? (
                           <span className="text-xs bg-green-100 text-green-800 px-1 py-0.5 rounded-full text-center block">
-                            มี GT
+                            Has GT
                           </span>
                         ) : (
                           <span className="text-xs bg-gray-100 text-gray-800 px-1 py-0.5 rounded-full text-center block">
-                            ไม่มี GT
+                            No GT
                           </span>
                         )}
                       </div>
@@ -966,10 +966,10 @@ const OCRRun = () => {
             </div>
           )}
           
-          {/* แสดงรายการ Ground Truth ที่อัพโหลด */}
+          {/* Show list of uploaded Ground Truth */}
           {showGroundTruth && groundTruthFiles.length > 0 && (
             <div className="mt-4">
-              <h4 className="font-medium mb-2">ไฟล์ Ground Truth ({groundTruthFiles.length})</h4>
+              <h4 className="font-medium mb-2">Ground Truth Files ({groundTruthFiles.length})</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
                 {groundTruthFiles.map((gtFile, index) => (
                   <div key={index} className="border rounded-md p-2 bg-green-50">
@@ -977,7 +977,7 @@ const OCRRun = () => {
                       {gtFile.name}
                     </div>
                     <div className="text-xs text-gray-600 mt-1">
-                      เนื้อหา: {gtFile.content.length > 50 ? 
+                      Content: {gtFile.content.length > 50 ? 
                         `${gtFile.content.substring(0, 50)}...` : 
                         gtFile.content}
                     </div>
@@ -989,7 +989,7 @@ const OCRRun = () => {
         </div>
         
         <div className="mb-4">
-          <h3 className="text-lg font-bold mb-3">3. ประมวลผล OCR</h3>
+          <h3 className="text-lg font-bold mb-3">3. Process OCR</h3>
           <button
             onClick={processOCR}
             disabled={processing || selectedFiles.length === 0 || selectedModels.length === 0}
@@ -1001,17 +1001,17 @@ const OCRRun = () => {
           >
             {processing ? (
               <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div> กำลังประมวลผล...
+                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div> Processing...
               </>
             ) : (
               <>
-                <FaPlay className="mr-2" /> เริ่มประมวลผล OCR
+                <FaPlay className="mr-2" /> Start OCR Processing
               </>
             )}
           </button>
         </div>
         
-        {/* แสดงผลลัพธ์ OCR */}
+        {/* Show OCR results */}
         {renderOCRResults()}
       </div>
     </div>
