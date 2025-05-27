@@ -1,0 +1,24 @@
+# FastAPI และ dependencies
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+
+# CORS middleware
+python-multipart==0.0.6
+
+# Image processing
+opencv-python==4.8.1.78
+Pillow==10.1.0
+numpy==1.24.3
+
+# OCR libraries
+easyocr==1.7.0
+pytesseract==0.3.10
+
+# Text processing และ metrics
+python-Levenshtein==0.21.1
+
+# Data models
+pydantic==2.5.0
+
+# File handling
+pathlib2==2.3.7.post1
