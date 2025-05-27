@@ -13,7 +13,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [imageMetadata, setImageMetadata] = useState(null);
   const [importing, setImporting] = useState(false);
   const [snapping, setSnapping] = useState(false); // สำหรับสถานะการ snap
-  
+  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // เพิ่มบรรทัดนี้
   // Drawing states
   const [mode, setMode] = useState('select'); // 'select', 'rect'
   const [isDrawing, setIsDrawing] = useState(false);
@@ -116,18 +116,46 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       window.removeEventListener('mouseup', handleGlobalMouseUp);
     };
   }, [resizing, dragging]);
-  
-  // Improved function to get mouse position relative to SVG
-  const getMousePosition = (e) => {
-    const svg = svgRef.current;
-    if (!svg) return { x: 0, y: 0 };
-    
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top
-    };
+
+// Add keyboard shortcut for rectangle mode
+useEffect(() => {
+  const handleKeyDown = (e) => {
+    // Check if user is in a text input
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+      return;
+    }
+
+    // For Mac: Cmd+R, For Windows/Linux: Ctrl+R
+    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+    const modifierKey = isMac ? e.metaKey : e.ctrlKey;
+
+    if (modifierKey && e.key.toLowerCase() === 'r') {
+      e.preventDefault();
+      setMode('rect');
+      setIsDrawing(false);
+    }
+
+    // For Mac: Cmd+H, For Windows/Linux: Ctrl+H
+    if (modifierKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      setShowBoundingBoxes(prev => !prev);
+    }
+
+    // ESC key to switch back to select mode
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setMode('select');
+      setIsDrawing(false);
+      setActiveLabel(null);
+    }
   };
+
+  window.addEventListener('keydown', handleKeyDown);
+
+  return () => {
+    window.removeEventListener('keydown', handleKeyDown);
+  };
+}, []);
   
   // Function to update image metadata consistently with better error handling
   const updateImageMetadata = () => {
@@ -866,36 +894,51 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return { x: minX, y: minY, width, height };
   };
   
-  // Mode toggle buttons
-  const renderModeButtons = () => {
-    return (
-      <div className="flex space-x-2 mb-4">
-        <button
-          onClick={() => {
-            setMode('select');
-            setIsDrawing(false);
-          }}
-          className={`flex items-center px-3 py-1 rounded ${
-            mode === 'select' ? 'bg-blue-600 text-white' : 'bg-gray-200'
-          }`}
-          title="Select Mode"
-        >
-          <FaMousePointer className="mr-1" /> เลือก
-        </button>
-        <button
-          onClick={() => {
-            setMode('rect');
-          }}
-          className={`flex items-center px-3 py-1 rounded ${
-            mode === 'rect' ? 'bg-blue-600 text-white' : 'bg-gray-200'
-          }`}
-          title="Rectangle Mode"
-        >
-          <FaPlus className="mr-1" /> สี่เหลี่ยม
-        </button>
-      </div>
-    );
-  };
+// Mode toggle buttons
+const renderModeButtons = () => {
+  const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+  const shortcutText = isMac ? 'Cmd+R' : 'Ctrl+R';
+  
+  return (
+    <div className="flex space-x-2 mb-4">
+      <button
+        onClick={() => {
+          setMode('select');
+          setIsDrawing(false);
+        }}
+        className={`flex items-center px-3 py-1 rounded ${
+          mode === 'select' ? 'bg-blue-600 text-white' : 'bg-gray-200'
+        }`}
+        title="Select Mode (ESC)"
+      >
+        <FaMousePointer className="mr-1" /> เลือก
+        
+      </button>
+      <button
+        onClick={() => {
+          setMode('rect');
+        }}
+        className={`flex items-center px-3 py-1 rounded ${
+          mode === 'rect' ? 'bg-blue-600 text-white' : 'bg-gray-200'
+        }`}
+        title={`Rectangle Mode (${shortcutText})`}
+      >
+        <FaPlus className="mr-1" /> สี่เหลี่ยม
+        
+      </button>
+      <button
+        onClick={() => setShowBoundingBoxes(prev => !prev)}
+        className={`flex items-center px-3 py-1 rounded ${
+          showBoundingBoxes ? 'bg-green-600 text-white' : 'bg-gray-400 text-white'
+        }`}
+        title="Toggle Bounding Boxes Visibility (Cmd+H / Ctrl+H)"
+      >
+        {showBoundingBoxes ? '👁️' : '🙈'} {showBoundingBoxes ? 'แสดงกล่อง' : 'ซ่อนกล่อง'}
+        
+      </button>
+    </div>
+  );
+};
   
   return (
     <div>
@@ -909,6 +952,12 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
               {message.text}
             </div>
           )}
+          {/* Keyboard shortcuts help */}
+          <div className="text-sm text-gray-600 mr-4">
+            <div className="bg-gray-100 px-2 py-1 rounded text-xs">
+              คีย์ลัด: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (สี่เหลี่ยม) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (ซ่อน/แสดงกล่อง) | ESC (เลือก)
+            </div>
+          </div>
           
           {/* ปุ่ม Snap All */}
           {image && labels.length > 0 && (
@@ -1011,7 +1060,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   viewBox={imageMetadata ? `0 0 ${imageMetadata.displayWidth} ${imageMetadata.displayHeight}` : "0 0 100 100"}
                 >
                   {/* Existing labels: rectangles */}
-                  {labels.map((label, index) => {
+                  {showBoundingBoxes && labels.map((label, index) => {
                     if (!label.coordinates || label.coordinates.length < 4) return null;
                     
                     const displayCoords = transformToDisplayCoords(label.coordinates);
