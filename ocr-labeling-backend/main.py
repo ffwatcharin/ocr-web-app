@@ -1,6 +1,7 @@
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+# แก้ไขส่วน imports ด้านบน
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from typing import List, Optional
 import os
 import shutil
@@ -16,17 +17,22 @@ import time
 import Levenshtein
 import re
 
+from sqlalchemy.orm import Session
+from database import get_db, create_tables, Image, OCRResult, GroundTruth, Label, Metrics
+
 # Fix for PIL.Image.ANTIALIAS issue in Python 3.13
-from PIL import Image
+from PIL import Image as PILImage 
 # Monkey patch for PIL.Image.ANTIALIAS which was removed in newer Pillow versions
-if not hasattr(Image, 'ANTIALIAS'):
-    Image.ANTIALIAS = Image.LANCZOS
+if not hasattr(PILImage, 'ANTIALIAS'):
+    PILImage.ANTIALIAS = PILImage.LANCZOS
 
 # Import OCR libraries
 import easyocr
 import pytesseract
 
 app = FastAPI()
+
+create_tables()
 
 # CORS setup for development
 app.add_middleware(
@@ -40,7 +46,7 @@ app.add_middleware(
 # Initialize EasyOCR reader
 reader = easyocr.Reader(['th', 'en'])  # สามารถปรับภาษาตามต้องการ
 
-# Models
+# Models (เหมือนเดิม)
 class FolderItem(BaseModel):
     name: str
     path: str
@@ -61,22 +67,73 @@ class SplitDatasetRequest(BaseModel):
     val_ratio: float
     test_ratio: float
 
+def save_image_to_db(db: Session, filename: str, original_filename: str, file_path: str, file_data: bytes, file_size: int, width: int, height: int, mime_type: str):
+    """บันทึกข้อมูลรูปภาพลง database พร้อมไฟล์"""
+    db_image = Image(
+        filename=filename,
+        original_filename=original_filename,
+        file_path=file_path,
+        file_data=file_data,  # ✅ เพิ่ม file_data
+        file_size=file_size,
+        width=width,
+        height=height,
+        mime_type=mime_type
+    )
+    db.add(db_image)
+    db.commit()
+    db.refresh(db_image)
+    return db_image
+
+def get_image_info_from_file(file_path: str):
+    """ดึงข้อมูลรูปภาพจากไฟล์"""
+    try:
+        with PILImage.open(file_path) as img:  # ✅ ใช้ PILImage (PIL library)
+            width, height = img.size
+            return width, height
+    except Exception as e:
+        print(f"Error getting image info: {e}")
+        return None, None
+
+def save_ocr_result_to_db(db: Session, image_id: int, model_name: str, extracted_text: str, confidence: float, bounding_boxes: list, processing_time_ms: int):
+    """บันทึกผลลัพธ์ OCR ลง database"""
+    db_ocr_result = OCRResult(
+        image_id=image_id,
+        model_name=model_name,
+        extracted_text=extracted_text,
+        confidence=confidence,
+        bounding_boxes=json.dumps(bounding_boxes) if bounding_boxes else None,
+        processing_time_ms=processing_time_ms
+    )
+    db.add(db_ocr_result)
+    db.commit()
+    db.refresh(db_ocr_result)
+    return db_ocr_result
+
+def save_ground_truth_to_db(db: Session, image_id: int, filename: str, content: str, file_path: str):
+    """บันทึก Ground Truth ลง database"""
+    db_ground_truth = GroundTruth(
+        image_id=image_id,
+        filename=filename,
+        content=content,
+        file_path=file_path
+    )
+    db.add(db_ground_truth)
+    db.commit()
+    db.refresh(db_ground_truth)
+    return db_ground_truth
+
+# เพิ่มฟังก์ชันเหล่านี้ใน main.py (หลัง imports)
+
 # ฟังก์ชันสำหรับทำความสะอาดและปรับปรุง Ground Truth
 def clean_ground_truth(ground_truth_text):
     """Clean and extract text from ground truth that might contain coordinates"""
     if not ground_truth_text:
         return ""
     
-    # ลบ whitespace เกินและ newlines
+
     cleaned = ground_truth_text.strip()
     
-    # ตรวจสอบว่ามี pattern ของ coordinates หรือไม่
-    # Format: "x1,y1,x2,y2,x3,y3,x4,y4,text" หรือ "coordinates,text"
-    
-    # หาข้อความที่ไม่ใช่ตัวเลขและเครื่องหมาย comma
-    # ใช้ regex เพื่อแยกส่วนที่เป็นตัวเลขและเครื่องหมาย comma ออกจากข้อความ
-    
-    # Pattern 1: ถ้าขึ้นต้นด้วยตัวเลขและ comma หลายตัว ให้เอาเฉพาะส่วนท้าย
+
     if re.match(r'^[\d,\s]+,', cleaned):
         # แยกโดยใช้ comma และเอาส่วนที่ไม่ใช่ตัวเลข
         parts = cleaned.split(',')
@@ -146,32 +203,135 @@ def browse_folder(path: str = ""):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+# แทนที่ endpoints เหล่านี้ในไฟล์ main.py
+
 @app.get("/image/{path:path}")
-def get_image(path: str):
-    """Return image file"""
-    if not os.path.exists(path):
+def get_image(path: str, db: Session = Depends(get_db)):
+    """Return image file - รองรับทั้งจาก database และไฟล์"""
+    try:
+        # ถ้าเป็น database path
+        if path.startswith("database://"):
+            # Extract image ID
+            if path.startswith("database://") and path[11:].isdigit():
+                image_id = int(path[11:])
+                return get_image_from_database(image_id, db)
+            else:
+                raise HTTPException(status_code=404, detail="Invalid database path")
+        
+        # ถ้าเป็นไฟล์ปกติ (backward compatibility)
+        if os.path.exists(path):
+            return FileResponse(path)
+        
         raise HTTPException(status_code=404, detail="Image not found")
-    return FileResponse(path)
+        
+    except Exception as e:
+        print(f"Error serving image {path}: {str(e)}")
+        raise HTTPException(status_code=404, detail="Image not found")  # ✅ แก้ไข closing parenthesis
+
+@app.delete("/images/{image_id}")
+def delete_image(image_id: int, db: Session = Depends(get_db)):
+    """ลบรูปภาพจาก database และไฟล์"""
+    try:
+        image = db.query(Image).filter(Image.id == image_id).first()
+        
+        if not image:
+            raise HTTPException(status_code=404, detail="Image not found")
+        
+        # ลบไฟล์จาก filesystem (ถ้ามี)
+        if image.file_path and os.path.exists(image.file_path):
+            os.remove(image.file_path)
+        
+        # ลบ record จาก database
+        db.delete(image)
+        db.commit()
+        
+        return {"success": True, "message": f"Image {image_id} deleted successfully"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))  # ✅ เพิ่ม return statement
+
+# แทนที่ endpoint /upload-image ด้วยโค้ดนี้
+
+# แทนที่ endpoint /upload-image ด้วยเวอร์ชันที่ง่ายกว่า
 
 @app.post("/upload-image")
-async def upload_image(file: UploadFile = File(...)):
-    """Upload an image file"""
+async def upload_image(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Upload an image file และบันทึกลง database"""
     try:
-        # Create uploads folder if it doesn't exist
-        upload_dir = "uploads"
-        os.makedirs(upload_dir, exist_ok=True)
+        print(f"=== UPLOAD DEBUG ===")
+        print(f"File: {file.filename}")
+        print(f"Content Type: {file.content_type}")
         
-        # Generate unique filename
-        filename = f"{upload_dir}/{uuid.uuid4()}_{file.filename}"
+        # ตรวจสอบว่าเป็นไฟล์รูปภาพหรือไม่
+        if not file.content_type or not file.content_type.startswith('image/'):
+            raise HTTPException(status_code=400, detail="File must be an image")
         
-        # Save the file
-        with open(filename, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+        # อ่านข้อมูลไฟล์
+        file_content = await file.read()
+        file_size = len(file_content)
+        print(f"File size: {file_size} bytes")
         
-        # Return the file path
-        return {"file_path": filename}
+        if file_size == 0:
+            raise HTTPException(status_code=400, detail="Empty file")
+        
+        # Get image dimensions จาก memory
+        nparr = np.frombuffer(file_content, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        
+        if img is None:
+            raise HTTPException(status_code=400, detail="Could not decode image")
+        
+        height, width = img.shape[:2]
+        print(f"Image dimensions: {width}x{height}")
+        
+        # สร้างชื่อไฟล์ unique
+        unique_filename = f"{uuid.uuid4()}_{file.filename}"
+        virtual_path = f"database://{unique_filename}"
+        
+        # บันทึกลง database
+        try:
+            db_image = save_image_to_db(
+                db=db,
+                filename=unique_filename,
+                original_filename=file.filename,
+                file_path=virtual_path,
+                file_data=file_content,  # ✅ ส่ง file_data
+                file_size=file_size,
+                width=width,
+                height=height,
+                mime_type=file.content_type
+            )
+            
+            print(f"✅ Saved to database with ID: {db_image.id}")
+            
+            # Return response
+            return {
+                "success": True,
+                "file_path": f"database://{db_image.id}",
+                "image_id": db_image.id,
+                "filename": unique_filename,
+                "original_filename": file.filename,
+                "file_size": file_size,
+                "width": width,
+                "height": height,
+                "upload_date": db_image.upload_date.isoformat(),
+                "stored_in_database": True
+            }
+            
+        except Exception as db_error:
+            print(f"❌ Database error: {str(db_error)}")
+            raise HTTPException(status_code=500, detail=f"Database error: {str(db_error)}")
+            
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print(f"❌ Upload error: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Upload error: {str(e)}")
 
 # เพิ่ม endpoint สำหรับอัปโหลดไฟล์ ground truth
 @app.post("/upload-ground-truth")
@@ -213,19 +373,50 @@ async def upload_ground_truth(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# แทนที่ endpoint /process-image ด้วยโค้ดนี้
+
 @app.post("/process-image")
-async def process_image(image_path: str = Form(...)):
-    """Process image with EasyOCR"""
+async def process_image(image_path: str = Form(...), db: Session = Depends(get_db)):
+    """Process image with EasyOCR - รองรับทั้งไฟล์และ database path"""
     try:
         print(f"Processing image: {image_path}")  # Debug print
         
-        if not os.path.exists(image_path):
-            raise HTTPException(status_code=404, detail=f"Image not found: {image_path}")
+        # ถ้าเป็น database path
+        if image_path.startswith("database://"):
+            # Extract image ID
+            try:
+                image_id = int(image_path[11:])
+                print(f"Loading image from database ID: {image_id}")
+                
+                # ดึงรูปภาพจาก database
+                db_image = db.query(Image).filter(Image.id == image_id).first()
+                if not db_image or not db_image.file_data:
+                    raise HTTPException(status_code=404, detail=f"Image not found in database: {image_id}")
+                
+                # แปลง binary data เป็น OpenCV image
+                nparr = np.frombuffer(db_image.file_data, np.uint8)
+                image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+                
+                if image is None:
+                    raise HTTPException(status_code=400, detail=f"Could not decode image from database: {image_id}")
+                
+                # ใช้ชื่อไฟล์จาก database
+                display_path = db_image.original_filename
+                
+            except (ValueError, IndexError):
+                raise HTTPException(status_code=404, detail=f"Invalid database path: {image_path}")
         
-        # Read image using OpenCV
-        image = cv2.imread(image_path)
-        if image is None:
-            raise HTTPException(status_code=400, detail=f"Could not read image: {image_path}")
+        else:
+            # ไฟล์ปกติ (backward compatibility)
+            if not os.path.exists(image_path):
+                raise HTTPException(status_code=404, detail=f"Image file not found: {image_path}")
+            
+            # Read image using OpenCV
+            image = cv2.imread(image_path)
+            if image is None:
+                raise HTTPException(status_code=400, detail=f"Could not read image: {image_path}")
+            
+            display_path = image_path
         
         # Get image dimensions
         height, width = image.shape[:2]
@@ -239,7 +430,7 @@ async def process_image(image_path: str = Form(...)):
             print(f"EasyOCR error: {str(ocr_error)}")
             # Return empty detections if EasyOCR fails
             return {
-                "image_path": image_path,
+                "image_path": display_path,
                 "base64_image": get_base64_image(image),
                 "detections": []
             }
@@ -262,10 +453,12 @@ async def process_image(image_path: str = Form(...)):
         
         # Return base64 image for preview
         return {
-            "image_path": image_path,
+            "image_path": display_path,
             "base64_image": get_base64_image(image),
             "detections": processed_result
         }
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         print(f"Error in process_image: {str(e)}")
@@ -804,6 +997,109 @@ def get_ground_truth(filename: str):
     except Exception as e:
         if isinstance(e, HTTPException):
             raise e
+        raise HTTPException(status_code=500, detail=str(e))
+    
+
+
+@app.get("/images")
+def get_all_images(db: Session = Depends(get_db)):
+    """ดึงข้อมูลรูปภาพทั้งหมดจาก database"""
+    try:
+        images = db.query(Image).order_by(Image.upload_date.desc()).all()
+        
+        return {
+            "images": [
+                {
+                    "id": img.id,
+                    "filename": img.filename,
+                    "original_filename": img.original_filename,
+                    "file_path": img.file_path,
+                    "file_size": img.file_size,
+                    "width": img.width,
+                    "height": img.height,
+                    "mime_type": img.mime_type,
+                    "upload_date": img.upload_date.isoformat(),
+                    "created_at": img.created_at.isoformat()
+                }
+                for img in images
+            ],
+            "total": len(images)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/images/{image_id}")
+def get_image_by_id(image_id: int, db: Session = Depends(get_db)):
+    """ดึงข้อมูลรูปภาพตาม ID"""
+    try:
+        image = db.query(Image).filter(Image.id == image_id).first()
+        
+        if not image:
+            raise HTTPException(status_code=404, detail="Image not found")
+        
+        return {
+            "id": image.id,
+            "filename": image.filename,
+            "original_filename": image.original_filename,
+            "file_path": image.file_path,
+            "file_size": image.file_size,
+            "width": image.width,
+            "height": image.height,
+            "mime_type": image.mime_type,
+            "upload_date": image.upload_date.isoformat(),
+            "created_at": image.created_at.isoformat()
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/images/{image_id}")
+def delete_image(image_id: int, db: Session = Depends(get_db)):
+    """ลบรูปภาพจาก database และไฟล์"""
+    try:
+        image = db.query(Image).filter(Image.id == image_id).first()
+        
+        if not image:
+            raise HTTPException(status_code=404, detail="Image not found")
+        
+        # ลบไฟล์จาก filesystem
+        if os.path.exists(image.file_path):
+            os.remove(image.file_path)
+        
+        # ลบ record จาก database
+        db.delete(image)
+        db.commit()
+        
+        return {"success": True, "message": f"Image {image_id} deleted successfully"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        
+@app.get("/image-from-db/{image_id}")
+def get_image_from_database(image_id: int, db: Session = Depends(get_db)):
+    """ดึงไฟล์รูปภาพจาก database"""
+    try:
+        image = db.query(Image).filter(Image.id == image_id).first()
+        
+        if not image:
+            raise HTTPException(status_code=404, detail="Image not found")
+        
+        if not image.file_data:
+            raise HTTPException(status_code=404, detail="Image file data not found")
+        
+        # Return ไฟล์รูปภาพ
+        return Response(
+            content=image.file_data,
+            media_type=image.mime_type,
+            headers={"Content-Disposition": f"inline; filename={image.original_filename}"}
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
