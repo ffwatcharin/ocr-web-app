@@ -12,12 +12,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [message, setMessage] = useState(null);
   const [imageMetadata, setImageMetadata] = useState(null);
   const [importing, setImporting] = useState(false);
-  const [snapping, setSnapping] = useState(false);
-  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true);
-  
-  // FIXED: Add state to store original filename from API response
-  const [originalFilename, setOriginalFilename] = useState(null);
-  
+  const [snapping, setSnapping] = useState(false); // For snap status
+  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // Add this line
   // Drawing states
   const [mode, setMode] = useState('select'); // 'select', 'rect'
   const [isDrawing, setIsDrawing] = useState(false);
@@ -34,7 +30,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const imageRef = useRef(null);
   const containerRef = useRef(null);
   const fileInputRef = useRef(null);
-  const canvasRef = useRef(null);
+  const canvasRef = useRef(null); // For canvas used to crop images
   
   // Constants for bounding box colors
   const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
@@ -49,15 +45,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           src: processedResult.base64_image
         });
         
-        // FIXED: Store original filename from processedResult
-        if (processedResult.original_filename) {
-          setOriginalFilename(processedResult.original_filename);
-        }
-        
         const ocrLabels = processedResult.detections.map(detection => ({
           coordinates: detection.coordinates,
           text: detection.text,
-          type: 'rect'
+          type: 'rect' // Default type for OCR labels
         }));
         
         setLabels(ocrLabels);
@@ -67,7 +58,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       }
     }
   }, [imagePath, processedResult]);
-
+  
   // Update metadata when image is loaded
   useEffect(() => {
     if (image) {
@@ -104,7 +95,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       observer.disconnect();
       window.removeEventListener('resize', updateOnResize);
     };
-  }, [image]);
+  }, [image]); // Add image dependency
   
   // Add global mouse up handler for resize/drag operations
   useEffect(() => {
@@ -126,45 +117,45 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     };
   }, [resizing, dragging]);
 
-  // Add keyboard shortcut for rectangle mode
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Check if user is in a text input
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-        return;
-      }
+// Add keyboard shortcut for rectangle mode
+useEffect(() => {
+  const handleKeyDown = (e) => {
+    // Check if user is in a text input
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+      return;
+    }
 
-      // For Mac: Cmd+R, For Windows/Linux: Ctrl+R
-      const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-      const modifierKey = isMac ? e.metaKey : e.ctrlKey;
+    // For Mac: Cmd+R, For Windows/Linux: Ctrl+R
+    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+    const modifierKey = isMac ? e.metaKey : e.ctrlKey;
 
-      if (modifierKey && e.key.toLowerCase() === 'r') {
-        e.preventDefault();
-        setMode('rect');
-        setIsDrawing(false);
-      }
+    if (modifierKey && e.key.toLowerCase() === 'r') {
+      e.preventDefault();
+      setMode('rect');
+      setIsDrawing(false);
+    }
 
-      // For Mac: Cmd+H, For Windows/Linux: Ctrl+H
-      if (modifierKey && e.key.toLowerCase() === 'h') {
-        e.preventDefault();
-        setShowBoundingBoxes(prev => !prev);
-      }
+    // For Mac: Cmd+H, For Windows/Linux: Ctrl+H
+    if (modifierKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      setShowBoundingBoxes(prev => !prev);
+    }
 
-      // ESC key to switch back to select mode
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setMode('select');
-        setIsDrawing(false);
-        setActiveLabel(null);
-      }
-    };
+    // ESC key to switch back to select mode
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setMode('select');
+      setIsDrawing(false);
+      setActiveLabel(null);
+    }
+  };
 
-    window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('keydown', handleKeyDown);
 
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
+  return () => {
+    window.removeEventListener('keydown', handleKeyDown);
+  };
+}, []);
   
   // Function to update image metadata consistently with better error handling
   const updateImageMetadata = () => {
@@ -203,11 +194,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         src: response.data.base64_image
       });
       
-      // FIXED: Store original filename from API response
-      if (response.data.original_filename) {
-        setOriginalFilename(response.data.original_filename);
-      }
-      
       // Now try to load existing labels
       try {
         const labelsResponse = await api.get(`/load-labels/${imagePath}`);
@@ -215,7 +201,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           // Add type property if it doesn't exist
           const typedLabels = labelsResponse.data.labels.map(label => ({
             ...label,
-            type: label.type || 'rect'
+            type: label.type || 'rect' // Default to rect if type not specified
           }));
           setLabels(typedLabels);
         } else {
@@ -223,7 +209,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           const ocrLabels = response.data.detections.map(detection => ({
             coordinates: detection.coordinates,
             text: detection.text,
-            type: 'rect'
+            type: 'rect' // Default type for OCR labels
           }));
           setLabels(ocrLabels);
         }
@@ -232,7 +218,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         const ocrLabels = response.data.detections.map(detection => ({
           coordinates: detection.coordinates,
           text: detection.text,
-          type: 'rect'
+          type: 'rect' // Default type for OCR labels
         }));
         setLabels(ocrLabels);
       }
@@ -293,52 +279,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     
     return transformedCoords;
   };
-
-  // FIXED: Helper function to get base filename with proper priority order
-  const getBaseFileName = () => {
-    // Priority order for finding filename:
-    // 1. originalFilename from state (from API response)
-    // 2. original_filename from processedResult  
-    // 3. image_path from processedResult
-    // 4. image.path
-    // 5. default 'image'
-    
-    let fullFileName = '';
-    
-    if (originalFilename) {
-      // Use original filename from state
-      fullFileName = originalFilename;
-    } else if (processedResult && processedResult.original_filename) {
-      // Use original filename from processedResult
-      fullFileName = processedResult.original_filename;
-    } else if (processedResult && processedResult.image_path) {
-      // Use image_path from processedResult
-      fullFileName = processedResult.image_path;
-    } else if (image && image.path) {
-      // Use path from image
-      if (image.path.startsWith('database://')) {
-        fullFileName = 'image.jpg'; // default for database path
-      } else {
-        fullFileName = image.path.split('/').pop();
-      }
-    } else {
-      return 'image'; // default fallback
-    }
-    
-    let originalFileName = fullFileName;
-    
-    // Remove UUID prefix if exists (format: uuid_filename.ext)
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
-    if (uuidRegex.test(fullFileName)) {
-      originalFileName = fullFileName.replace(uuidRegex, '');
-    }
-    
-    // Remove file extension
-    const lastDotIndex = originalFileName.lastIndexOf('.');
-    return lastDotIndex !== -1 ? originalFileName.substring(0, lastDotIndex) : originalFileName;
-  };
   
-  // FIXED: Snap image from bounding box with proper filename handling
+  // New function: Snap image from bounding box
   const snapBoundingBox = async (labelIndex) => {
     if (!image || !labels[labelIndex] || !imageMetadata) {
       setMessage({ type: 'error', text: 'Cannot snap: missing image or label data' });
@@ -401,7 +343,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           return;
         }
         
-        // FIXED: Create filename using proper base filename function
+        // Create filename in new format
         const baseFileName = getBaseFileName();
         const fileName = `${baseFileName}_label_${labelIndex + 1}`;
         
@@ -448,7 +390,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   };
   
-  // FIXED: Snap all labels and create ZIP file with proper filename handling
+  // New function: Snap all labels and create ZIP file
   const snapAllBoundingBoxes = async () => {
     if (!image || !labels.length || !imageMetadata) {
       setMessage({ type: 'error', text: 'Cannot snap: missing image or labels' });
@@ -461,7 +403,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       
       // Create JSZip instance
       const zip = new JSZip();
-      // FIXED: Use proper base filename function
       const baseFileName = getBaseFileName();
       
       // Create img element to load image
@@ -515,7 +456,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           canvas.toBlob(resolve, 'image/jpeg', 0.9);
         });
         
-        // FIXED: Create filename using proper base filename function
+        // Create filename in new format
         const fileName = `${baseFileName}_label_${i + 1}`;
         
         // Add image file to ZIP
@@ -531,7 +472,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;
-      // FIXED: Use proper base filename for ZIP file
       a.download = `${baseFileName}_labels.zip`;
       document.body.appendChild(a);
       a.click();
@@ -556,7 +496,24 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       setSnapping(false);
     }
   };
-
+  
+  // Helper function: Get base filename
+  const getBaseFileName = () => {
+    if (!image || !image.path) return 'image';
+    
+    const fullFileName = image.path.split('/').pop();
+    let originalFileName = fullFileName;
+    
+    // If there's a UUID prefix, remove it
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
+    if (uuidRegex.test(fullFileName)) {
+      originalFileName = fullFileName.replace(uuidRegex, '');
+    }
+    
+    // Remove extension
+    return originalFileName.substring(0, originalFileName.lastIndexOf('.')) || originalFileName;
+  };
+  
   // Start rectangle drawing
   const handleSvgMouseDown = (e) => {
     if (mode !== 'rect') return;
@@ -788,7 +745,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setActiveLabel(null);
   };
   
-  // FIXED: Export labels as TXT with proper filename handling
+  // Export labels as TXT
   const exportLabelsAsTxt = () => {
     if (!labels.length) {
       setMessage({ type: 'error', text: 'No labels to export' });
@@ -799,7 +756,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       // Create content for txt file
       let content = '';
       
-      // Format: x1,y1,x2,y2,x3,y3,x4,y4,text
+      // New format: x1,y1,x2,y2,x3,y3,x4,y4,text
       labels.forEach(label => {
         if (label.coordinates && label.coordinates.length === 8) {
           const coordStr = label.coordinates.join(',');
@@ -813,8 +770,20 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       // Create URL for download
       const url = URL.createObjectURL(blob);
       
-      // FIXED: Use proper base filename function
-      const baseFileName = getBaseFileName();
+      // Extract filename from path (excluding folder)
+      const fullFileName = image.path.split('/').pop();
+      
+      // If there's a UUID prefix (format uuid_filename.ext), remove it
+      let originalFileName = fullFileName;
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
+      
+      if (uuidRegex.test(fullFileName)) {
+        // Remove UUID_ part
+        originalFileName = fullFileName.replace(uuidRegex, '');
+      }
+      
+      // Remove extension and use original filename
+      const baseFileName = originalFileName.substring(0, originalFileName.lastIndexOf('.'));
       
       // Create element a for download
       const a = document.createElement('a');
@@ -864,7 +833,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         
         const importedLabels = [];
         
-        // Format: x1,y1,x2,y2,x3,y3,x4,y4,text
+        // New format: x1,y1,x2,y2,x3,y3,x4,y4,text
         for (const line of lines) {
           const parts = line.split(',');
           
@@ -938,57 +907,51 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return { x: minX, y: minY, width, height };
   };
   
-  // Mode toggle buttons
-  const renderModeButtons = () => {
-    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-    const shortcutText = isMac ? 'Cmd+R' : 'Ctrl+R';
-    
-    return (
-      <div className="flex space-x-2 mb-4">
-        <button
-          onClick={() => {
-            setMode('select');
-            setIsDrawing(false);
-          }}
-          className={`flex items-center px-3 py-1 rounded ${
-            mode === 'select' ? 'bg-blue-600 text-white' : 'bg-gray-200'
-          }`}
-          title="Select Mode (ESC)"
-        >
-          <FaMousePointer className="mr-1" /> Select
-        </button>
-        <button
-          onClick={() => {
-            setMode('rect');
-          }}
-          className={`flex items-center px-3 py-1 rounded ${
-            mode === 'rect' ? 'bg-blue-600 text-white' : 'bg-gray-200'
-          }`}
-          title={`Rectangle Mode (${shortcutText})`}
-        >
-          <FaPlus className="mr-1" /> Rectangle
-        </button>
-        <button
-          onClick={() => setShowBoundingBoxes(prev => !prev)}
-          className={`flex items-center px-3 py-1 rounded ${
-            showBoundingBoxes ? 'bg-green-600 text-white' : 'bg-gray-400 text-white'
-          }`}
-          title="Toggle Bounding Boxes Visibility (Cmd+H / Ctrl+H)"
-        >
-          {showBoundingBoxes ? '👁️' : '🙈'} {showBoundingBoxes ? 'Show Boxes' : 'Hide Boxes'}
-        </button>
-      </div>
-    );
-  };
+// Mode toggle buttons
+const renderModeButtons = () => {
+  const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+  const shortcutText = isMac ? 'Cmd+R' : 'Ctrl+R';
   
-  // Clear URLs when component is destroyed
-  useEffect(() => {
-    return () => {
-      selectedFiles.forEach(fileData => {
-        URL.revokeObjectURL(fileData.preview);
-      });
-    };
-  }, [selectedFiles]);
+  return (
+    <div className="flex space-x-2 mb-4">
+      <button
+        onClick={() => {
+          setMode('select');
+          setIsDrawing(false);
+        }}
+        className={`flex items-center px-3 py-1 rounded ${
+          mode === 'select' ? 'bg-blue-600 text-white' : 'bg-gray-200'
+        }`}
+        title="Select Mode (ESC)"
+      >
+        <FaMousePointer className="mr-1" /> Select
+        
+      </button>
+      <button
+        onClick={() => {
+          setMode('rect');
+        }}
+        className={`flex items-center px-3 py-1 rounded ${
+          mode === 'rect' ? 'bg-blue-600 text-white' : 'bg-gray-200'
+        }`}
+        title={`Rectangle Mode (${shortcutText})`}
+      >
+        <FaPlus className="mr-1" /> Rectangle
+        
+      </button>
+      <button
+        onClick={() => setShowBoundingBoxes(prev => !prev)}
+        className={`flex items-center px-3 py-1 rounded ${
+          showBoundingBoxes ? 'bg-green-600 text-white' : 'bg-gray-400 text-white'
+        }`}
+        title="Toggle Bounding Boxes Visibility (Cmd+H / Ctrl+H)"
+      >
+        {showBoundingBoxes ? '👁️' : '🙈'} {showBoundingBoxes ? 'Show Boxes' : 'Hide Boxes'}
+        
+      </button>
+    </div>
+  );
+};
   
   return (
     <div>
@@ -1002,16 +965,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
               {message.text}
             </div>
           )}
-          
-          {/* FIXED: Display original filename if available */}
-          {originalFilename && (
-            <div className="text-sm text-gray-600 mr-4">
-              <div className="bg-gray-100 px-2 py-1 rounded text-xs">
-                File: {originalFilename}
-              </div>
-            </div>
-          )}
-          
           {/* Keyboard shortcuts help */}
           <div className="text-sm text-gray-600 mr-4">
             <div className="bg-gray-100 px-2 py-1 rounded text-xs">

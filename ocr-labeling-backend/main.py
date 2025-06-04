@@ -381,9 +381,6 @@ async def process_image(image_path: str = Form(...), db: Session = Depends(get_d
     try:
         print(f"Processing image: {image_path}")  # Debug print
         
-        # FIXED: Add variable to store original filename
-        original_filename = None
-        
         # If it's a database path
         if image_path.startswith("database://"):
             # Extract image ID
@@ -403,9 +400,8 @@ async def process_image(image_path: str = Form(...), db: Session = Depends(get_d
                 if image is None:
                     raise HTTPException(status_code=400, detail=f"Could not decode image from database: {image_id}")
                 
-                # FIXED: Use original filename from database
+                # Use filename from database
                 display_path = db_image.original_filename
-                original_filename = db_image.original_filename  # Store original filename
                 
             except (ValueError, IndexError):
                 raise HTTPException(status_code=404, detail=f"Invalid database path: {image_path}")
@@ -421,8 +417,6 @@ async def process_image(image_path: str = Form(...), db: Session = Depends(get_d
                 raise HTTPException(status_code=400, detail=f"Could not read image: {image_path}")
             
             display_path = image_path
-            # FIXED: Store original filename for file path
-            original_filename = os.path.basename(image_path)
         
         # Get image dimensions
         height, width = image.shape[:2]
@@ -437,7 +431,6 @@ async def process_image(image_path: str = Form(...), db: Session = Depends(get_d
             # Return empty detections if EasyOCR fails
             return {
                 "image_path": display_path,
-                "original_filename": original_filename,  # FIXED: Include original filename
                 "base64_image": get_base64_image(image),
                 "detections": []
             }
@@ -458,10 +451,9 @@ async def process_image(image_path: str = Form(...), db: Session = Depends(get_d
                 "confidence": confidence
             })
         
-        # FIXED: Return base64 image for preview with original filename
+        # Return base64 image for preview
         return {
             "image_path": display_path,
-            "original_filename": original_filename,  # FIXED: Include original filename
             "base64_image": get_base64_image(image),
             "detections": processed_result
         }
@@ -914,7 +906,7 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
                 wer = calculate_wer(pred_text, ground_truth)
                 
                 # Calculate iou (in this case we don't have real ground truth boxes)
-                # Use dummy value or can calculate from real data
+                # Use dummy value or calculate from available data
                 iou = 0.85  # Dummy value or can calculate from real data
                 
                 metrics[model] = {
@@ -933,14 +925,12 @@ async def ocr_process(image: UploadFile = File(...), models: str = Form(...), gr
         # Convert image to base64 for display
         base64_image = get_base64_image(img)
         
-        # FIXED: Include original filename in response
         response_data = {
             "results": results,
             "metrics": metrics if (ground_truth and ground_truth.strip()) else None,
             "ground_truth": clean_ground_truth(ground_truth) if ground_truth else None,
             "base64_image": base64_image,
-            "image_path": image.filename,
-            "original_filename": image.filename  # FIXED: Include original filename
+            "image_path": image.filename
         }
         
         print(f"=== FINAL RESPONSE ===")
