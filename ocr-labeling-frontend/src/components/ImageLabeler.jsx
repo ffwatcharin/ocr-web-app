@@ -981,14 +981,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     );
   };
   
-  // Clear URLs when component is destroyed
-  useEffect(() => {
-    return () => {
-      selectedFiles.forEach(fileData => {
-        URL.revokeObjectURL(fileData.preview);
-      });
-    };
-  }, [selectedFiles]);
+  // REMOVED: Problematic useEffect that references undefined selectedFiles
+  // This was causing the ReferenceError
   
   return (
     <div>
