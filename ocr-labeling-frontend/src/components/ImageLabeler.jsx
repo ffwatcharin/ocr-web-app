@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../utils/api';
-import { FaPlus, FaMousePointer, FaTrash, FaUpload, FaCamera, FaDownload } from 'react-icons/fa';
+import { FaPlus, FaMousePointer, FaTrash, FaUpload, FaCamera, FaDownload, FaEye, FaEyeSlash } from 'react-icons/fa';
 import JSZip from 'jszip';
 
 const ImageLabeler = ({ imagePath, processedResult }) => {
@@ -13,9 +13,9 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [imageMetadata, setImageMetadata] = useState(null);
   const [importing, setImporting] = useState(false);
   const [snapping, setSnapping] = useState(false);
-  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true);
+  const [labelVisibility, setLabelVisibility] = useState({}); // Track visibility of each label
   
-  // FIXED: Add state to store original filename from API response
+  // Add state to store original filename from API response
   const [originalFilename, setOriginalFilename] = useState(null);
   
   // Drawing states
@@ -49,7 +49,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           src: processedResult.base64_image
         });
         
-        // FIXED: Store original filename from processedResult
+        // Store original filename from processedResult
         if (processedResult.original_filename) {
           setOriginalFilename(processedResult.original_filename);
         }
@@ -61,6 +61,13 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         }));
         
         setLabels(ocrLabels);
+        
+        // Initialize visibility state for all labels (all visible by default)
+        const initialVisibility = {};
+        ocrLabels.forEach((_, index) => {
+          initialVisibility[index] = true;
+        });
+        setLabelVisibility(initialVisibility);
       } else {
         // Otherwise load and process the image
         loadImageAndLabels();
@@ -144,12 +151,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         setIsDrawing(false);
       }
 
-      // For Mac: Cmd+H, For Windows/Linux: Ctrl+H
-      if (modifierKey && e.key.toLowerCase() === 'h') {
-        e.preventDefault();
-        setShowBoundingBoxes(prev => !prev);
-      }
-
       // ESC key to switch back to select mode
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -203,7 +204,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         src: response.data.base64_image
       });
       
-      // FIXED: Store original filename from API response
+      // Store original filename from API response
       if (response.data.original_filename) {
         setOriginalFilename(response.data.original_filename);
       }
@@ -218,6 +219,13 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             type: label.type || 'rect'
           }));
           setLabels(typedLabels);
+          
+          // Initialize visibility state for existing labels
+          const initialVisibility = {};
+          typedLabels.forEach((_, index) => {
+            initialVisibility[index] = true;
+          });
+          setLabelVisibility(initialVisibility);
         } else {
           // If no existing labels, use EasyOCR detections
           const ocrLabels = response.data.detections.map(detection => ({
@@ -226,6 +234,13 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             type: 'rect'
           }));
           setLabels(ocrLabels);
+          
+          // Initialize visibility state for OCR labels
+          const initialVisibility = {};
+          ocrLabels.forEach((_, index) => {
+            initialVisibility[index] = true;
+          });
+          setLabelVisibility(initialVisibility);
         }
       } catch (labelErr) {
         // If loading labels fails, use EasyOCR detections
@@ -235,6 +250,13 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           type: 'rect'
         }));
         setLabels(ocrLabels);
+        
+        // Initialize visibility state for OCR labels
+        const initialVisibility = {};
+        ocrLabels.forEach((_, index) => {
+          initialVisibility[index] = true;
+        });
+        setLabelVisibility(initialVisibility);
       }
       
     } catch (err) {
@@ -294,7 +316,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return transformedCoords;
   };
 
-  // FIXED: Helper function to get base filename with proper priority order
+  // Helper function to get base filename with proper priority order
   const getBaseFileName = () => {
     // Priority order for finding filename:
     // 1. originalFilename from state (from API response)
@@ -338,7 +360,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return lastDotIndex !== -1 ? originalFileName.substring(0, lastDotIndex) : originalFileName;
   };
   
-  // FIXED: Snap image from bounding box with proper filename handling
+  // Snap image from bounding box with proper filename handling
   const snapBoundingBox = async (labelIndex) => {
     if (!image || !labels[labelIndex] || !imageMetadata) {
       setMessage({ type: 'error', text: 'Cannot snap: missing image or label data' });
@@ -401,7 +423,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           return;
         }
         
-        // FIXED: Create filename using proper base filename function
+        // Create filename using proper base filename function
         const baseFileName = getBaseFileName();
         const fileName = `${baseFileName}_label_${labelIndex + 1}`;
         
@@ -448,7 +470,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   };
   
-  // FIXED: Snap all labels and create ZIP file with proper filename handling
+  // Snap all labels and create ZIP file with proper filename handling
   const snapAllBoundingBoxes = async () => {
     if (!image || !labels.length || !imageMetadata) {
       setMessage({ type: 'error', text: 'Cannot snap: missing image or labels' });
@@ -461,7 +483,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       
       // Create JSZip instance
       const zip = new JSZip();
-      // FIXED: Use proper base filename function
+      // Use proper base filename function
       const baseFileName = getBaseFileName();
       
       // Create img element to load image
@@ -515,7 +537,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           canvas.toBlob(resolve, 'image/jpeg', 0.9);
         });
         
-        // FIXED: Create filename using proper base filename function
+        // Create filename using proper base filename function
         const fileName = `${baseFileName}_label_${i + 1}`;
         
         // Add image file to ZIP
@@ -531,7 +553,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;
-      // FIXED: Use proper base filename for ZIP file
+      // Use proper base filename for ZIP file
       a.download = `${baseFileName}_labels.zip`;
       document.body.appendChild(a);
       a.click();
@@ -630,14 +652,21 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       const text = prompt('Enter text for label:');
       if (text) {
         // Add new label
-        setLabels(prev => [
-          ...prev, 
+        const newLabels = [
+          ...labels, 
           { 
             coordinates: originalCoords.map(c => Math.round(c)), 
             text,
             type: 'rect'
           }
-        ]);
+        ];
+        setLabels(newLabels);
+        
+        // Set new label as visible
+        setLabelVisibility(prev => ({
+          ...prev,
+          [newLabels.length - 1]: true
+        }));
         
         // Return to select mode
         setMode('select');
@@ -785,10 +814,52 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const deleteLabel = (index) => {
     const updatedLabels = labels.filter((_, i) => i !== index);
     setLabels(updatedLabels);
+    
+    // Update visibility state - remove deleted label and reindex
+    const newVisibility = {};
+    Object.keys(labelVisibility).forEach(key => {
+      const labelIndex = parseInt(key);
+      if (labelIndex < index) {
+        // Keep labels before deleted one with same index
+        newVisibility[labelIndex] = labelVisibility[labelIndex];
+      } else if (labelIndex > index) {
+        // Shift labels after deleted one down by 1
+        newVisibility[labelIndex - 1] = labelVisibility[labelIndex];
+      }
+      // Skip the deleted label (labelIndex === index)
+    });
+    setLabelVisibility(newVisibility);
+    
     setActiveLabel(null);
   };
   
-  // FIXED: Export labels as TXT with proper filename handling
+  // Toggle visibility of individual label
+  const toggleLabelVisibility = (index) => {
+    setLabelVisibility(prev => ({
+      ...prev,
+      [index]: !prev[index]
+    }));
+  };
+  
+  // Show all labels
+  const showAllLabels = () => {
+    const allVisible = {};
+    labels.forEach((_, index) => {
+      allVisible[index] = true;
+    });
+    setLabelVisibility(allVisible);
+  };
+  
+  // Hide all labels
+  const hideAllLabels = () => {
+    const allHidden = {};
+    labels.forEach((_, index) => {
+      allHidden[index] = false;
+    });
+    setLabelVisibility(allHidden);
+  };
+  
+  // Export labels as TXT with proper filename handling
   const exportLabelsAsTxt = () => {
     if (!labels.length) {
       setMessage({ type: 'error', text: 'No labels to export' });
@@ -813,7 +884,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       // Create URL for download
       const url = URL.createObjectURL(blob);
       
-      // FIXED: Use proper base filename function
+      // Use proper base filename function
       const baseFileName = getBaseFileName();
       
       // Create element a for download
@@ -888,6 +959,14 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         
         if (importedLabels.length > 0) {
           setLabels(importedLabels);
+          
+          // Initialize visibility state for imported labels (all visible)
+          const initialVisibility = {};
+          importedLabels.forEach((_, index) => {
+            initialVisibility[index] = true;
+          });
+          setLabelVisibility(initialVisibility);
+          
           setMessage({ type: 'success', text: `Imported ${importedLabels.length} labels successfully` });
         } else {
           setMessage({ type: 'error', text: 'No valid labels found in file' });
@@ -968,21 +1047,9 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         >
           <FaPlus className="mr-1" /> Rectangle
         </button>
-        <button
-          onClick={() => setShowBoundingBoxes(prev => !prev)}
-          className={`flex items-center px-3 py-1 rounded ${
-            showBoundingBoxes ? 'bg-green-600 text-white' : 'bg-gray-400 text-white'
-          }`}
-          title="Toggle Bounding Boxes Visibility (Cmd+H / Ctrl+H)"
-        >
-          {showBoundingBoxes ? '👁️' : '🙈'} {showBoundingBoxes ? 'Show Boxes' : 'Hide Boxes'}
-        </button>
       </div>
     );
   };
-  
-  // REMOVED: Problematic useEffect that references undefined selectedFiles
-  // This was causing the ReferenceError
   
   return (
     <div>
@@ -997,7 +1064,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             </div>
           )}
           
-          {/* FIXED: Display original filename if available */}
+          {/* Display original filename if available */}
           {originalFilename && (
             <div className="text-sm text-gray-600 mr-4">
               <div className="bg-gray-100 px-2 py-1 rounded text-xs">
@@ -1009,7 +1076,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           {/* Keyboard shortcuts help */}
           <div className="text-sm text-gray-600 mr-4">
             <div className="bg-gray-100 px-2 py-1 rounded text-xs">
-              Shortcuts: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (Rectangle) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (Hide/Show Boxes) | ESC (Select)
+              Shortcuts: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (Rectangle) | ESC (Select)
             </div>
           </div>
           
@@ -1114,8 +1181,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   viewBox={imageMetadata ? `0 0 ${imageMetadata.displayWidth} ${imageMetadata.displayHeight}` : "0 0 100 100"}
                 >
                   {/* Existing labels: rectangles */}
-                  {showBoundingBoxes && labels.map((label, index) => {
-                    if (!label.coordinates || label.coordinates.length < 4) return null;
+                  {labels.map((label, index) => {
+                    // Check if this specific label should be visible
+                    const isLabelVisible = labelVisibility[index] !== false; // Default to true if not set
+                    
+                    if (!label.coordinates || label.coordinates.length < 4 || !isLabelVisible) return null;
                     
                     const displayCoords = transformToDisplayCoords(label.coordinates);
                     const color = COLORS[index % COLORS.length];
@@ -1210,66 +1280,110 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           </div>
           <div className="md:col-span-1">
             <div className="bg-white p-4 rounded shadow">
-              <h3 className="font-bold mb-2">Labels</h3>
+              <div className="flex justify-between items-center mb-3">
+                <h3 className="font-bold">Labels ({labels.length})</h3>
+                <div className="flex space-x-1">
+                  <button
+                    onClick={showAllLabels}
+                    className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200"
+                    title="Show all labels"
+                  >
+                    <FaEye className="inline mr-1" /> All
+                  </button>
+                  <button
+                    onClick={hideAllLabels}
+                    className="text-xs px-2 py-1 bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
+                    title="Hide all labels"
+                  >
+                    <FaEyeSlash className="inline mr-1" /> All
+                  </button>
+                </div>
+              </div>
               {labels.length === 0 ? (
                 <p className="text-gray-500">No labels detected</p>
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {labels.map((label, index) => (
-                    <div 
-                      key={index}
-                      className={`p-2 border rounded transition-all ${
-                        activeLabel === index ? 'border-green-500 bg-green-50' : ''
-                      }`}
-                      onClick={() => setActiveLabel(index)}
-                    >
-                      <div className="flex justify-between items-center">
-                        <span className="font-medium text-sm">
-                          Label {index + 1}
-                        </span>
-                        <div className="flex space-x-1">
-                          {/* Snap button for each label */}
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              snapBoundingBox(index);
-                            }}
-                            disabled={snapping}
-                            className={`text-sm p-1 rounded ${
-                              snapping ? 'text-gray-400 cursor-not-allowed' : 'text-purple-600 hover:text-purple-800'
-                            }`}
-                            title="Snap this bounding box"
-                          >
-                            <FaCamera />
-                          </button>
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              deleteLabel(index);
-                            }}
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            <FaTrash />
-                          </button>
+                  {labels.map((label, index) => {
+                    const isVisible = labelVisibility[index] !== false;
+                    
+                    return (
+                      <div 
+                        key={index}
+                        className={`p-2 border rounded transition-all ${
+                          activeLabel === index ? 'border-green-500 bg-green-50' : ''
+                        } ${!isVisible ? 'opacity-50' : ''}`}
+                        onClick={() => setActiveLabel(index)}
+                      >
+                        <div className="flex justify-between items-center">
+                          <div className="flex items-center space-x-2">
+                            <div 
+                              className="w-3 h-3 rounded"
+                              style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                            ></div>
+                            <span className="font-medium text-sm">
+                              Label {index + 1}
+                            </span>
+                            {!isVisible && (
+                              <span className="text-xs text-gray-500">(Hidden)</span>
+                            )}
+                          </div>
+                          <div className="flex space-x-1">
+                            {/* Visibility toggle button */}
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleLabelVisibility(index);
+                              }}
+                              className={`text-sm p-1 rounded ${
+                                isVisible ? 'text-green-600 hover:text-green-800' : 'text-gray-400 hover:text-gray-600'
+                              }`}
+                              title={isVisible ? 'Hide this label' : 'Show this label'}
+                            >
+                              {isVisible ? <FaEye /> : <FaEyeSlash />}
+                            </button>
+                            {/* Snap button for each label */}
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                snapBoundingBox(index);
+                              }}
+                              disabled={snapping}
+                              className={`text-sm p-1 rounded ${
+                                snapping ? 'text-gray-400 cursor-not-allowed' : 'text-purple-600 hover:text-purple-800'
+                              }`}
+                              title="Snap this bounding box"
+                            >
+                              <FaCamera />
+                            </button>
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteLabel(index);
+                              }}
+                              className="text-red-500 hover:text-red-700"
+                            >
+                              <FaTrash />
+                            </button>
+                          </div>
+                        </div>
+                        <input 
+                          type="text"
+                          value={label.text}
+                          onChange={(e) => updateLabelText(index, e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-full mt-1 p-1 border rounded"
+                        />
+                        <div className="mt-2 text-xs text-gray-500 break-words">
+                          <details>
+                            <summary>Coordinates</summary>
+                            <div className="mt-1 p-1 bg-gray-100 rounded">
+                              {formatCoordinates(label.coordinates)}
+                            </div>
+                          </details>
                         </div>
                       </div>
-                      <input 
-                        type="text"
-                        value={label.text}
-                        onChange={(e) => updateLabelText(index, e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full mt-1 p-1 border rounded"
-                      />
-                      <div className="mt-2 text-xs text-gray-500 break-words">
-                        <details>
-                          <summary>Coordinates</summary>
-                          <div className="mt-1 p-1 bg-gray-100 rounded">
-                            {formatCoordinates(label.coordinates)}
-                          </div>
-                        </details>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
