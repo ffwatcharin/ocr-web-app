@@ -141,31 +141,45 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         return;
       }
 
-      // For Mac: Cmd+R, For Windows/Linux: Ctrl+R
+      // For Mac: Cmd+G, For Windows/Linux: Ctrl+G
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
       const modifierKey = isMac ? e.metaKey : e.ctrlKey;
 
-      if (modifierKey && e.key.toLowerCase() === 'r') {
+      if (modifierKey && e.key.toLowerCase() === 'g') {
         e.preventDefault();
+        e.stopPropagation();
         setMode('rect');
         setIsDrawing(false);
+        return;
+      }
+
+      // For Mac: Cmd+H, For Windows/Linux: Ctrl+H - Smart toggle all labels
+      if (modifierKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleAllLabels();
+        return;
       }
 
       // ESC key to switch back to select mode
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         setMode('select');
         setIsDrawing(false);
         setActiveLabel(null);
+        return;
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
+    // Add event listener
+    window.addEventListener('keydown', handleKeyDown, true);
 
+    // Cleanup function
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, []);
+  }, [labels.length, labelVisibility]); // Add dependencies to ensure fresh state
   
   // Function to update image metadata consistently with better error handling
   const updateImageMetadata = () => {
@@ -859,6 +873,24 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setLabelVisibility(allHidden);
   };
   
+  // Smart toggle all labels - if any are visible, hide all; if all are hidden, show all
+  const toggleAllLabels = () => {
+    // Don't do anything if there are no labels
+    if (labels.length === 0) {
+      return;
+    }
+    
+    // Count how many labels are currently visible
+    const visibleCount = labels.filter((_, index) => labelVisibility[index] !== false).length;
+    
+    // If any labels are visible, hide all; if all are hidden, show all
+    if (visibleCount > 0) {
+      hideAllLabels();
+    } else {
+      showAllLabels();
+    }
+  };
+  
   // Export labels as TXT with proper filename handling
   const exportLabelsAsTxt = () => {
     if (!labels.length) {
@@ -1020,7 +1052,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   // Mode toggle buttons
   const renderModeButtons = () => {
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-    const shortcutText = isMac ? 'Cmd+R' : 'Ctrl+R';
+    const shortcutText = isMac ? 'Cmd+G' : 'Ctrl+G';
     
     return (
       <div className="flex space-x-2 mb-4">
@@ -1076,7 +1108,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           {/* Keyboard shortcuts help */}
           <div className="text-sm text-gray-600 mr-4">
             <div className="bg-gray-100 px-2 py-1 rounded text-xs">
-              Shortcuts: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (Rectangle) | ESC (Select)
+              Shortcuts: {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+G' : 'Ctrl+G'} (Rectangle) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (Toggle All Labels) | ESC (Select)
             </div>
           </div>
           
