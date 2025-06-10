@@ -180,6 +180,29 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [labels.length, labelVisibility]); // Add dependencies to ensure fresh state
+
+  // 🚨 ส่วนที่เพิ่มใหม่: ป้องกันการรีเฟรชโดยไม่ตั้งใจ 🚨
+  useEffect(() => {
+    const handleBeforeUnload = (e) => {
+      // Check if there are labels that might not be saved
+      if (labels.length > 0) {
+        // Modern browsers require returnValue to be set
+        e.preventDefault();
+        e.returnValue = '';
+        
+        // Some browsers require a string to be returned
+        return 'คุณมีข้อมูล Label ที่อาจจะยังไม่ได้บันทึก หากออกจากหน้านี้ข้อมูลจะหายไป';
+      }
+    };
+
+    // Add the event listener
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    // Cleanup function
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [labels.length]); // Re-run when labels change
   
   // Function to update image metadata consistently with better error handling
   const updateImageMetadata = () => {
