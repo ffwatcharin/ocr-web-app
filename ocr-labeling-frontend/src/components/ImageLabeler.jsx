@@ -955,6 +955,30 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   };
   
+  // 🆕 Delete all labels with confirmation
+  const deleteAllLabels = () => {
+    if (labels.length === 0) {
+      setMessage({ type: 'error', text: 'No labels to delete' });
+      return;
+    }
+    
+    const confirmDelete = window.confirm(
+      `Are you sure you want to delete all ${labels.length} labels? This action cannot be undone.`
+    );
+    
+    if (confirmDelete) {
+      setLabels([]);
+      setLabelVisibility({});
+      setActiveLabel(null);
+      setMessage({ type: 'success', text: 'All labels deleted successfully' });
+      
+      // Clear message after 3 seconds
+      setTimeout(() => {
+        setMessage(null);
+      }, 3000);
+    }
+  };
+  
   // Export labels as TXT with proper filename handling
   const exportLabelsAsTxt = () => {
     if (!labels.length) {
@@ -1436,6 +1460,16 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   >
                     <FaEyeSlash className="inline mr-1" /> All
                   </button>
+                  {/* 🆕 Delete all labels button */}
+                  {labels.length > 0 && (
+                    <button
+                      onClick={deleteAllLabels}
+                      className="text-xs px-2 py-1 bg-red-100 text-red-700 rounded hover:bg-red-200"
+                      title="Delete all labels"
+                    >
+                      <FaTrash className="inline mr-1" /> All
+                    </button>
+                  )}
                 </div>
               </div>
               {labels.length === 0 ? (
