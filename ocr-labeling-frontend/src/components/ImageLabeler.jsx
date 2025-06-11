@@ -24,6 +24,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [drawStartPoint, setDrawStartPoint] = useState({ x: 0, y: 0 });
   const [drawEndPoint, setDrawEndPoint] = useState({ x: 0, y: 0 });
   
+  // 🆕 Mouse position state for crosshair
+  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
+  const [showCrosshair, setShowCrosshair] = useState(false);
+  
   // Resize and drag states
   const [resizing, setResizing] = useState(false);
   const [resizePoint, setResizePoint] = useState(null);
@@ -35,6 +39,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const containerRef = useRef(null);
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
+  const labelListRef = useRef(null); // 🆕 Add ref for label list container
   
   // Constants for bounding box colors
   const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
@@ -150,6 +155,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         e.stopPropagation();
         setMode('rect');
         setIsDrawing(false);
+        // Show crosshair immediately when switching to rect mode
+        setShowCrosshair(true);
         return;
       }
 
@@ -351,6 +358,19 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
     
     return transformedCoords;
+  };
+
+  // 🆕 Function to scroll to selected label in sidebar
+  const scrollToLabel = (labelIndex) => {
+    if (labelListRef.current) {
+      const labelElement = labelListRef.current.children[labelIndex];
+      if (labelElement) {
+        labelElement.scrollIntoView({ 
+          behavior: 'smooth', 
+          block: 'nearest' 
+        });
+      }
+    }
   };
 
   // Helper function to get base filename with proper priority order
@@ -638,8 +658,14 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     };
   };
   
-  // Update rectangle drawing
+  // 🆕 Updated mouse move handler with crosshair support
   const handleSvgMouseMove = (e) => {
+    // Update mouse position for crosshair (always track in rect mode)
+    if (mode === 'rect') {
+      const position = getMousePosition(e);
+      setMousePosition(position);
+    }
+    
     if (mode === 'rect' && isDrawing) {
       setDrawEndPoint(getMousePosition(e));
     } else if (resizing && activeLabel !== null) {
@@ -647,6 +673,17 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     } else if (dragging && activeLabel !== null) {
       handleDrag(e);
     }
+  };
+  
+  // 🆕 Handle mouse enter/leave for crosshair visibility
+  const handleSvgMouseEnter = () => {
+    if (mode === 'rect') {
+      setShowCrosshair(true);
+    }
+  };
+  
+  const handleSvgMouseLeave = () => {
+    setShowCrosshair(false);
   };
   
   // Finish rectangle drawing
@@ -724,6 +761,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setActiveLabel(labelIndex);
     setResizing(true);
     setResizePoint(cornerType);
+    setShowCrosshair(false); // Hide crosshair during resize
+    scrollToLabel(labelIndex); // 🆕 Scroll to selected label
   };
   
   // Handle resize operation
@@ -800,6 +839,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setActiveLabel(labelIndex);
     setDragging(true);
     setDragStart(getMousePosition(e));
+    setShowCrosshair(false); // Hide crosshair during drag
+    scrollToLabel(labelIndex); // 🆕 Scroll to selected label
   };
   
   // Handle drag operation
@@ -1083,6 +1124,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           onClick={() => {
             setMode('select');
             setIsDrawing(false);
+            setShowCrosshair(false); // Hide crosshair when switching to select mode
           }}
           className={`flex items-center px-3 py-1 rounded ${
             mode === 'select' ? 'bg-blue-600 text-white' : 'bg-gray-200'
@@ -1094,6 +1136,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         <button
           onClick={() => {
             setMode('rect');
+            setShowCrosshair(true); // Show crosshair when clicking Rectangle button
           }}
           className={`flex items-center px-3 py-1 rounded ${
             mode === 'rect' ? 'bg-blue-600 text-white' : 'bg-gray-200'
@@ -1221,7 +1264,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                 <svg 
                   ref={svgRef}
                   className={`absolute top-0 left-0 w-full h-full ${
-                    mode === 'rect' ? 'cursor-crosshair' : 'cursor-default'
+                    mode === 'rect' ? 'cursor-none' : 'cursor-default'
                   }`}
                   style={{
                     width: '100%',
@@ -1232,9 +1275,45 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   onMouseDown={mode === 'rect' ? handleSvgMouseDown : undefined}
                   onMouseMove={handleSvgMouseMove}
                   onMouseUp={mode === 'rect' ? handleSvgMouseUp : undefined}
+                  onMouseEnter={handleSvgMouseEnter}
+                  onMouseLeave={handleSvgMouseLeave}
                   preserveAspectRatio="none"
                   viewBox={imageMetadata ? `0 0 ${imageMetadata.displayWidth} ${imageMetadata.displayHeight}` : "0 0 100 100"}
                 >
+                  {/* 🆕 Crosshair Lines */}
+                  {showCrosshair && mode === 'rect' && !isDrawing && !resizing && !dragging && imageMetadata && (
+                    <g className="crosshair" style={{ pointerEvents: 'none' }}>
+                      {/* Vertical line */}
+                      <line
+                        x1={mousePosition.x}
+                        y1={0}
+                        x2={mousePosition.x}
+                        y2={imageMetadata.displayHeight}
+                        stroke="#FFFFFF"
+                        strokeWidth={1}
+                        opacity={0.8}
+                      />
+                      {/* Horizontal line */}
+                      <line
+                        x1={0}
+                        y1={mousePosition.y}
+                        x2={imageMetadata.displayWidth}
+                        y2={mousePosition.y}
+                        stroke="#FFFFFF"
+                        strokeWidth={1}
+                        opacity={0.8}
+                      />
+                      {/* Center dot */}
+                      <circle
+                        cx={mousePosition.x}
+                        cy={mousePosition.y}
+                        r={2}
+                        fill="#FFFFFF"
+                        opacity={0.8}
+                      />
+                    </g>
+                  )}
+                  
                   {/* Existing labels: rectangles */}
                   {labels.map((label, index) => {
                     // Check if this specific label should be visible
@@ -1258,6 +1337,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           stroke={activeLabel === index ? '#00FF00' : color}
                           strokeWidth={activeLabel === index ? 3 : 2}
                           style={{ cursor: 'move' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveLabel(index);
+                            scrollToLabel(index); // 🆕 Scroll to selected label when clicking on rect
+                          }}
                           onMouseDown={(e) => handleDragStart(e, index)}
                         />
                         
@@ -1357,7 +1441,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
               {labels.length === 0 ? (
                 <p className="text-gray-500">No labels detected</p>
               ) : (
-                <div className="space-y-2 max-h-96 overflow-y-auto">
+                <div className="space-y-2 max-h-96 overflow-y-auto" ref={labelListRef}>
                   {labels.map((label, index) => {
                     const isVisible = labelVisibility[index] !== false;
                     
