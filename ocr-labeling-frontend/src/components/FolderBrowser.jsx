@@ -67,7 +67,7 @@ const FolderBrowser = ({ onPathChange, onImageSelect, onImagesUpload }) => {
         uploadedCount++;
         setUploadProgress(Math.round((uploadedCount / totalFiles) * 100));
       } catch (err) {
-        console.error(`Error uploading ${file.name}:`, err);
+        setError('Unable to upload images');
       }
     }
 

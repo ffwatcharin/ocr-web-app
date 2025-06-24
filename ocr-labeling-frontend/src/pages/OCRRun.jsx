@@ -168,12 +168,6 @@ const OCRRun = () => {
           }
         });
         
-        // Debug: Check uploaded Ground Truth
-        console.log('=== GROUND TRUTH UPLOAD DEBUG ===');
-        console.log('File name:', response.data.file_name);
-        console.log('Content:', response.data.content);
-        console.log('Content length:', response.data.content.length);
-        
         // Store data received from API
         uploadedFiles.push({
           name: response.data.file_name,
@@ -289,52 +283,30 @@ const OCRRun = () => {
       const results = [];
       
       for (const fileData of selectedFiles) {
-        console.log(`=== PROCESSING IMAGE: ${fileData.name} ===`);
-        
         const formData = new FormData();
         formData.append('image', fileData.file);
         formData.append('models', JSON.stringify(selectedModels));
         
-        // If Ground Truth is selected
-        let groundTruthContent = null;
+        // Check for matching Ground Truth
         let hasGroundTruth = false;
+        let groundTruthContent = '';
         
         if (showGroundTruth && groundTruthFiles.length > 0) {
-          // Find ground truth that matches filename
-          const matchingGtFile = findMatchingGroundTruthFile(fileData.name, groundTruthFiles);
-          
-          if (matchingGtFile) {
-            groundTruthContent = matchingGtFile.content;
+          const matchingGT = findMatchingGroundTruthFile(fileData.name, groundTruthFiles);
+          if (matchingGT) {
             hasGroundTruth = true;
+            groundTruthContent = matchingGT.content;
             formData.append('ground_truth', groundTruthContent);
-            
-            // Debug log
-            console.log('=== GROUND TRUTH DEBUG ===');
-            console.log('Image file:', fileData.name);
-            console.log('Ground Truth content:', groundTruthContent);
-            console.log('Ground Truth length:', groundTruthContent.length);
-            
-            // Check Ground Truth format
-            if (groundTruthContent.includes(',')) {
-              console.log('🤔 Ground Truth contains coordinates? Content:', groundTruthContent);
-            }
           } else {
-            console.log('⚠️ No matching Ground Truth found for:', fileData.name);
+            console.log('No matching Ground Truth found for:', fileData.name);
           }
         }
         
         const response = await api.post('/ocr-process', formData);
         
-        // Debug: Check response from API
-        console.log('=== API RESPONSE DEBUG ===');
-        console.log('Full response:', response.data);
-        console.log('Metrics received:', response.data.metrics);
-        console.log('Ground Truth in response:', response.data.ground_truth);
-        console.log('Results:', response.data.results);
-        
         // Check if metrics exist
         if (!response.data.metrics && hasGroundTruth) {
-          console.error('❌ No metrics returned despite having Ground Truth!');
+          console.error('No metrics returned despite having Ground Truth!');
           setMessage({ 
             type: 'warning', 
             text: `No CER/WER calculation found for ${fileData.name} - check Ground Truth format` 
@@ -346,19 +318,15 @@ const OCRRun = () => {
           selectedModels.forEach(modelId => {
             const metrics = response.data.metrics[modelId];
             if (metrics) {
-              console.log(`${modelId} metrics:`, metrics);
-              console.log(`${modelId} CER:`, metrics.cer);
-              console.log(`${modelId} WER:`, metrics.wer);
-              
               // Check for unusual values
               if (metrics.cer > 1) {
-                console.warn(`⚠️ Unusual CER value for ${modelId}:`, metrics.cer);
+                console.warn(`Unusual CER value for ${modelId}:`, metrics.cer);
               }
               if (metrics.wer > 1) {
-                console.warn(`⚠️ Unusual WER value for ${modelId}:`, metrics.wer);
+                console.warn(`Unusual WER value for ${modelId}:`, metrics.wer);
               }
             } else {
-              console.warn(`⚠️ No metrics for model ${modelId}`);
+              console.warn(`No metrics for model ${modelId}`);
             }
           });
         }
@@ -677,11 +645,11 @@ const OCRRun = () => {
                 {/* Show Ground Truth status */}
                 {activeResult.hasGroundTruth ? (
                   <div className="mt-2 p-2 bg-green-100 text-green-800 rounded text-sm">
-                    ✅ Has Ground Truth - CER/WER can be calculated
+                    Has Ground Truth - CER/WER can be calculated
                   </div>
                 ) : (
                   <div className="mt-2 p-2 bg-gray-100 text-gray-600 rounded text-sm">
-                    ⚠️ No Ground Truth - CER/WER cannot be calculated
+                    No Ground Truth - CER/WER cannot be calculated
                   </div>
                 )}
               </div>

@@ -188,7 +188,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     };
   }, [labels.length, labelVisibility]); // Add dependencies to ensure fresh state
 
-  // 🚨 ส่วนที่เพิ่มใหม่: ป้องกันการรีเฟรชโดยไม่ตั้งใจ 🚨
+  // Prevent accidental page refresh
   useEffect(() => {
     const handleBeforeUnload = (e) => {
       // Check if there are labels that might not be saved
@@ -198,7 +198,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         e.returnValue = '';
         
         // Some browsers require a string to be returned
-        return 'คุณมีข้อมูล Label ที่อาจจะยังไม่ได้บันทึก หากออกจากหน้านี้ข้อมูลจะหายไป';
+        return 'You have unsaved label data. If you leave this page, the data will be lost.';
       }
     };
 
@@ -305,7 +305,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to process image' });
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -360,7 +359,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return transformedCoords;
   };
 
-  // 🆕 Function to scroll to selected label in sidebar
+  // Function to scroll to selected label in sidebar
   const scrollToLabel = (labelIndex) => {
     if (labelListRef.current) {
       const labelElement = labelListRef.current.children[labelIndex];
@@ -522,7 +521,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to snap bounding box' });
-      console.error(err);
       setSnapping(false);
     }
   };
@@ -630,7 +628,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to create ZIP file' });
-      console.error(err);
     } finally {
       setSnapping(false);
     }
@@ -1029,7 +1026,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to export labels' });
-      console.error(err);
     }
   };
   
@@ -1093,7 +1089,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         }
       } catch (err) {
         setMessage({ type: 'error', text: 'Failed to parse labels file' });
-        console.error(err);
       } finally {
         setImporting(false);
         // Clear input file value so same file can be selected again

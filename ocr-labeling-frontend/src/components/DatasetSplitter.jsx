@@ -53,7 +53,6 @@ const DatasetSplitter = ({ currentPath }) => {
       
     } catch (err) {
       setMessage({ type: 'error', text: 'Failed to split dataset' });
-      console.error(err);
     } finally {
       setSplitting(false);
     }
