@@ -1,24 +1,26 @@
-# FastAPI และ dependencies
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
-
-# CORS middleware
 python-multipart==0.0.6
-
-# Image processing
+sqlalchemy==2.0.23
+alembic==1.13.0
 opencv-python==4.8.1.78
-Pillow==10.1.0
+Pillow==10.0.1
 numpy==1.24.3
-
-# OCR libraries
 easyocr==1.7.0
 pytesseract==0.3.10
-
-# Text processing และ metrics
 python-Levenshtein==0.21.1
-
-# Data models
+fuzzywuzzy==0.18.0
 pydantic==2.5.0
-
-# File handling
+pydantic-settings==2.1.0
 pathlib2==2.3.7.post1
+httpx==0.25.2
+python-dotenv==1.0.0
+structlog==23.2.0
+pytest==7.4.3
+pytest-asyncio==0.21.1
+passlib[bcrypt]==1.7.4
+python-jose[cryptography]==3.3.0
+imageio==2.31.6
+orjson==3.9.10
+redis==5.0.1
+celery==5.3.4

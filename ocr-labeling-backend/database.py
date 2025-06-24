@@ -4,28 +4,32 @@ from sqlalchemy.orm import sessionmaker
 from datetime import datetime
 import os
 
-# Database URL - ใช้ SQLite เป็นค่าเริ่มต้น
+# Database URL - Use SQLite as default
 DATABASE_URL = "sqlite:///./ocr_labeling.db"
 
-# สร้าง engine
+# Create engine
 engine = create_engine(
     DATABASE_URL, 
-    connect_args={"check_same_thread": False}  # สำหรับ SQLite เท่านั้น
+    connect_args={"check_same_thread": False}  # For SQLite only
 )
 
-# สร้าง SessionLocal
+# Create SessionLocal
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Base class สำหรับ models
+# Base class for models
 Base = declarative_base()
 
-# Dependency สำหรับ FastAPI
+# Dependency for FastAPI
 def get_db():
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
+
+def create_tables():
+    """Create all tables"""
+    Base.metadata.create_all(bind=engine)
 
 # Models
 class Image(Base):
@@ -34,8 +38,8 @@ class Image(Base):
     id = Column(Integer, primary_key=True, index=True)
     filename = Column(String, nullable=False)
     original_filename = Column(String, nullable=False)
-    file_path = Column(String)  # ทำให้เป็น optional เพราะอาจไม่มีไฟล์
-    file_data = Column(LargeBinary)  # ✅ เพิ่มฟิลด์เก็บไฟล์ใน database
+    file_path = Column(String)  # Optional because file might not exist
+    file_data = Column(LargeBinary)  # Store file in database
     file_size = Column(Integer)  # bytes
     width = Column(Integer)
     height = Column(Integer)
@@ -82,15 +86,31 @@ class Metrics(Base):
     __tablename__ = "metrics"
     
     id = Column(Integer, primary_key=True, index=True)
-    image_id = Column(Integer, nullable=False)  # Foreign key to images
-    ground_truth_id = Column(Integer)  # Foreign key to ground_truths
+    image_id = Column(Integer, nullable=False)
     model_name = Column(String, nullable=False)
-    cer = Column(Float)  # Character Error Rate
-    wer = Column(Float)  # Word Error Rate
-    iou = Column(Float)  # Intersection over Union
+    ground_truth = Column(Text)
+    predicted_text = Column(Text)
+    character_accuracy = Column(Float)
+    word_accuracy = Column(Float)
+    edit_distance = Column(Integer)
     processing_time_ms = Column(Integer)
-    calculated_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
-# ฟังก์ชันสำหรับสร้างตาราง
-def create_tables():
-    Base.metadata.create_all(bind=engine)
+# NEW: MLModel class for custom model management
+class MLModel(Base):
+    __tablename__ = "ml_models"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)  # Model name
+    model_type = Column(String, nullable=False)  # detection, recognition, combined
+    framework = Column(String, nullable=False)  # pytorch, tensorflow, onnx
+    file_data = Column(LargeBinary, nullable=False)  # Model file binary data
+    config_data = Column(Text)  # Configuration or metadata (JSON)
+    file_size = Column(Integer)
+    version = Column(String, default="1.0")
+    description = Column(Text)
+    is_active = Column(Boolean, default=False)  # Currently active model
+    created_by = Column(String)  # User who uploaded the model
+    upload_date = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
