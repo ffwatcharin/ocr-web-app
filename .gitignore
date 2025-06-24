@@ -10,6 +10,9 @@ venv/
 *.sqlite3
 *.db
 
+# Empty Python init files (optional)
+**/__init__.py
+
 # Node.js / React
 node_modules/
 build/
