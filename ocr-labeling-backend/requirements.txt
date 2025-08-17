@@ -24,3 +24,16 @@ imageio==2.31.6
 orjson==3.9.10
 redis==5.0.1
 celery==5.3.4
+
+# PyTorch - Cross-platform support
+torch>=2.0.0
+torchvision>=0.15.0
+torchaudio>=2.0.0
+
+# System monitoring
+psutil>=5.9.0
+
+# Additional dependencies for CRAFT/EasyOCR
+scipy>=1.9.0
+scikit-image>=0.19.0
+matplotlib>=3.5.0

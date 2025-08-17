@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import LabelOCR from './pages/LabelOCR';
 import OCRRun from './pages/OCRRun';
+import CraftTester from './pages/CraftTester'; // ← ตรวจสอบบรรทัดนี้
 
 function App() {
   return (
@@ -13,6 +14,7 @@ function App() {
             <Route path="/" element={<LabelOCR />} />
             <Route path="/label" element={<LabelOCR />} />
             <Route path="/run" element={<OCRRun />} />
+            <Route path="/craft" element={<CraftTester />} /> {/* ← ตรวจสอบบรรทัดนี้ */}
           </Routes>
         </div>
       </div>

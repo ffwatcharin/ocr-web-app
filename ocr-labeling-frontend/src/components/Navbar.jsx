@@ -11,15 +11,21 @@ const Navbar = () => {
           <div className="flex">
             <Link 
               to="/label" 
-              className="px-4 py-2 rounded hover:bg-blue-700"
+              className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
             >
               Label OCR
             </Link>
             <Link 
               to="/run" 
-              className="px-4 py-2 rounded hover:bg-blue-700"
+              className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
             >
               OCR Run
+            </Link>
+            <Link 
+              to="/craft" 
+              className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
+            >
+              CRAFT Tester
             </Link>
           </div>
         </div>

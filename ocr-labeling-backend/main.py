@@ -7,7 +7,7 @@ import warnings
 from contextlib import asynccontextmanager
 
 from app.database import create_tables
-from app.api import image_routes, ocr_routes, file_routes
+from app.api import image_routes, ocr_routes, file_routes, craft_routes
 
 # Filter out PyTorch MPS pin_memory warning (cosmetic only, doesn't affect functionality)
 warnings.filterwarnings('ignore', message='.*pin_memory.*MPS.*')
@@ -15,7 +15,7 @@ warnings.filterwarnings('ignore', message='.*pin_memory.*MPS.*')
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    print("Starting OCR application...")
+    print("Starting OCR application with CRAFT support...")
     
     create_tables()
     
@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI):
     print("Shutting down OCR application")
 
 # Initialize FastAPI app
-app = FastAPI(title="OCR Labeling API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="OCR Labeling API with CRAFT", version="1.0.0", lifespan=lifespan)
 
 # Create database tables
 create_tables()
@@ -46,12 +46,17 @@ app.include_router(image_routes.router)
 app.include_router(image_routes.legacy_router)
 app.include_router(ocr_routes.router)
 app.include_router(file_routes.router)
+app.include_router(craft_routes.router)  # Add CRAFT routes
 
 # Root endpoint
 @app.get("/")
 def read_root():
-    return {"message": "OCR Labeling API is running"}
+    return {
+        "message": "OCR Labeling API with CRAFT is running",
+        "version": "1.0.0",
+        "features": ["OCR Labeling", "OCR Run", "CRAFT Text Detection"]
+    }
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001) 
+    uvicorn.run(app, host="0.0.0.0", port=8001)
