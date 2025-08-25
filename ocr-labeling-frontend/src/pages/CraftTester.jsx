@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
+import api from '../utils/api';
 
 const CraftTester = () => {
   // State for model management
   const [uploadedModel, setUploadedModel] = useState(null);
   const [modelUploading, setModelUploading] = useState(false);
   const [modelError, setModelError] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   // State for image management
   const [selectedImages, setSelectedImages] = useState([]);
@@ -35,7 +37,7 @@ const CraftTester = () => {
   const modelFileRef = useRef(null);
   const imageFileRef = useRef(null);
 
-  // Handle model file upload
+  // Handle model file upload with progress tracking
   const handleModelUpload = async (event) => {
     const files = Array.from(event.target.files);
     if (files.length === 0) return;
@@ -43,12 +45,9 @@ const CraftTester = () => {
     setModelUploading(true);
     setModelError(null);
     setMessage(null);
+    setUploadProgress(0);
 
     try {
-      // In real implementation, you would upload to your backend
-      // For now, we'll simulate the upload
-      await new Promise(resolve => setTimeout(resolve, 2000));
-
       const modelFile = files[0];
       
       // Validate file type (should be .pth or .pt for PyTorch models)
@@ -56,24 +55,80 @@ const CraftTester = () => {
         throw new Error('Please upload a valid PyTorch model file (.pth or .pt)');
       }
 
-      setUploadedModel({
-        name: modelFile.name,
-        size: modelFile.size,
-        uploadDate: new Date().toISOString(),
-        type: 'CRAFT Text Detection',
-        status: 'Ready'
+      // Check file size
+      const fileSizeMB = modelFile.size / (1024 * 1024);
+      const fileSizeGB = fileSizeMB / 1024;
+      
+      if (modelFile.size > 1024 * 1024 * 1024) { // 1GB limit
+        throw new Error(`File too large (${fileSizeGB.toFixed(2)}GB). Maximum size is 1GB`);
+      }
+
+      // Show file size info
+      if (fileSizeMB > 100) {
+        setMessage({ 
+          type: 'info', 
+          text: `Uploading large model file (${fileSizeGB > 1 ? fileSizeGB.toFixed(2) + 'GB' : fileSizeMB.toFixed(0) + 'MB'}). This may take several minutes...` 
+        });
+      }
+
+      // Create FormData for upload
+      const formData = new FormData();
+      formData.append('file', modelFile);
+
+      // Upload with progress tracking
+      const response = await api.post('/craft/upload-model', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        },
+        onUploadProgress: (progressEvent) => {
+          const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+          setUploadProgress(percentCompleted);
+        },
+        timeout: 600000 // 10 minutes timeout for large files
       });
 
-      setMessage({ type: 'success', text: 'Model uploaded successfully!' });
+      if (response.data.success) {
+        setUploadedModel({
+          name: modelFile.name,
+          size: modelFile.size,
+          size_mb: response.data.model_info.size_mb,
+          uploadDate: new Date().toISOString(),
+          type: 'CRAFT Text Detection',
+          status: 'Ready',
+          device: response.data.model_info.device,
+          model_details: response.data.model_info.model_details
+        });
+
+        setMessage({ 
+          type: 'success', 
+          text: `Model uploaded successfully! (${response.data.model_info.size_mb}MB)` 
+        });
+      } else {
+        throw new Error(response.data.message || 'Upload failed');
+      }
       
-      // Clear message after 3 seconds
-      setTimeout(() => setMessage(null), 3000);
+      // Clear message after 5 seconds
+      setTimeout(() => setMessage(null), 5000);
 
     } catch (error) {
-      setModelError(error.message);
-      setMessage({ type: 'error', text: error.message });
+      console.error('Model upload error:', error);
+      let errorMessage = 'Upload failed';
+      
+      if (error.response?.status === 413) {
+        errorMessage = 'File too large. Maximum size is 1GB';
+      } else if (error.response?.status === 400) {
+        errorMessage = error.response.data.detail || 'Invalid file';
+      } else if (error.code === 'ECONNABORTED') {
+        errorMessage = 'Upload timeout. Please try with a smaller file';
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+      
+      setModelError(errorMessage);
+      setMessage({ type: 'error', text: errorMessage });
     } finally {
       setModelUploading(false);
+      setUploadProgress(0);
       event.target.value = '';
     }
   };
@@ -138,12 +193,25 @@ const CraftTester = () => {
   };
 
   // Remove model
-  const removeModel = () => {
-    setUploadedModel(null);
-    setModelError(null);
-    setDetectionResults([]);
-    setMessage({ type: 'info', text: 'Model removed successfully' });
-    setTimeout(() => setMessage(null), 3000);
+  const removeModel = async () => {
+    try {
+      const response = await api.delete('/craft/model');
+      
+      setUploadedModel(null);
+      setModelError(null);
+      setDetectionResults([]);
+      
+      const freedSpace = response.data.removed_files?.reduce((sum, file) => sum + file.size_mb, 0) || 0;
+      setMessage({ 
+        type: 'info', 
+        text: `Model removed successfully${freedSpace > 0 ? ` (freed ${freedSpace.toFixed(1)}MB)` : ''}` 
+      });
+      
+      setTimeout(() => setMessage(null), 3000);
+    } catch (error) {
+      setMessage({ type: 'error', text: 'Failed to remove model' });
+      setTimeout(() => setMessage(null), 3000);
+    }
   };
 
   // Process images with CRAFT model
@@ -163,36 +231,83 @@ const CraftTester = () => {
     setDetectionResults([]);
 
     try {
-      // Simulate CRAFT detection processing
       const results = [];
       
       for (let i = 0; i < selectedImages.length; i++) {
         const image = selectedImages[i];
         
-        // Simulate processing time
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        
-        // Generate mock detection results
-        const mockDetections = generateMockDetections();
-        
-        results.push({
-          imageName: image.name,
-          imagePreview: image.preview,
-          detections: mockDetections,
-          processingTime: Math.random() * 1000 + 500, // Random processing time
-          confidence: Math.random() * 0.3 + 0.7, // Random confidence score
-          status: 'success'
-        });
+        // Create FormData for real API call
+        const formData = new FormData();
+        formData.append('image', image.file);
+        formData.append('text_threshold', modelConfig.textThreshold);
+        formData.append('link_threshold', modelConfig.linkThreshold);
+        formData.append('low_text', modelConfig.lowText);
+        formData.append('canvas_size', modelConfig.canvasSize);
+        formData.append('mag_ratio', modelConfig.magRatio);
+
+        try {
+          const response = await api.post('/craft/detect-single', formData, {
+            timeout: 30000 // 30 seconds timeout per image
+          });
+          
+          if (response.data.status === 'success') {
+            results.push({
+              imageName: image.name,
+              imagePreview: image.preview,
+              detections: response.data.detections,
+              processingTime: response.data.processing_time,
+              confidence: response.data.detections.reduce((sum, det) => sum + det.confidence, 0) / response.data.detections.length,
+              status: 'success',
+              deviceUsed: response.data.device_used,
+              modelInfo: response.data.model_info
+            });
+          } else {
+            // Fallback to mock data if detection fails
+            results.push({
+              imageName: image.name,
+              imagePreview: image.preview,
+              detections: generateMockDetections(),
+              processingTime: Math.random() * 1000 + 500,
+              confidence: Math.random() * 0.3 + 0.7,
+              status: 'mock_fallback',
+              error: 'CRAFT detection failed, showing mock data'
+            });
+          }
+        } catch (detectionError) {
+          console.error(`Error processing ${image.name}:`, detectionError);
+          
+          // Fallback to mock data
+          results.push({
+            imageName: image.name,
+            imagePreview: image.preview,
+            detections: generateMockDetections(),
+            processingTime: Math.random() * 1000 + 500,
+            confidence: Math.random() * 0.3 + 0.7,
+            status: 'error_fallback',
+            error: detectionError.response?.data?.detail || detectionError.message || 'Detection failed'
+          });
+        }
       }
 
       setDetectionResults(results);
       setActiveResultIndex(0);
-      setMessage({ type: 'success', text: `Processed ${results.length} images successfully` });
+      
+      const successCount = results.filter(r => r.status === 'success').length;
+      const mockCount = results.filter(r => r.status.includes('fallback')).length;
+      
+      if (successCount === results.length) {
+        setMessage({ type: 'success', text: `Processed ${results.length} images successfully with CRAFT` });
+      } else if (successCount > 0) {
+        setMessage({ type: 'warning', text: `Processed ${successCount} images with CRAFT, ${mockCount} with fallback data` });
+      } else {
+        setMessage({ type: 'warning', text: `All ${results.length} images processed with fallback data due to detection errors` });
+      }
 
-      // Clear message after 3 seconds
-      setTimeout(() => setMessage(null), 3000);
+      // Clear message after 5 seconds
+      setTimeout(() => setMessage(null), 5000);
 
     } catch (error) {
+      console.error('Batch processing error:', error);
       setMessage({ type: 'error', text: 'Error processing images with CRAFT model' });
     } finally {
       setProcessing(false);
@@ -251,7 +366,10 @@ const CraftTester = () => {
           imageName: result.imageName,
           detections: result.detections,
           processingTime: result.processingTime,
-          confidence: result.confidence
+          confidence: result.confidence,
+          status: result.status,
+          deviceUsed: result.deviceUsed,
+          modelInfo: result.modelInfo
         })),
         exportDate: new Date().toISOString()
       };
@@ -286,14 +404,14 @@ const CraftTester = () => {
   // Handle image selection and reset dimensions
   const selectActiveResult = (index) => {
     setActiveResultIndex(index);
-    setImageDimensions(null); // Reset dimensions when changing images
+    setImageDimensions(null);
   };
 
   // Add useEffect to handle window resize
   useEffect(() => {
     const handleResize = () => {
       if (imageDimensions) {
-        setImageDimensions(null); // Reset dimensions on window resize
+        setImageDimensions(null);
       }
     };
 
@@ -309,7 +427,7 @@ const CraftTester = () => {
             <div className="text-3xl text-blue-600 mr-3">🤖</div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">CRAFT Model Tester</h1>
-              <p className="text-gray-600">Upload and test your CRAFT text detection models</p>
+              <p className="text-gray-600">Upload and test your CRAFT text detection models (up to 1GB)</p>
             </div>
           </div>
           
@@ -317,6 +435,7 @@ const CraftTester = () => {
             <div className={`px-4 py-2 rounded-lg ${
               message.type === 'success' ? 'bg-green-100 text-green-800' :
               message.type === 'error' ? 'bg-red-100 text-red-800' :
+              message.type === 'warning' ? 'bg-yellow-100 text-yellow-800' :
               'bg-blue-100 text-blue-800'
             }`}>
               {message.text}
@@ -329,14 +448,16 @@ const CraftTester = () => {
           <div className="bg-gradient-to-br from-blue-50 to-indigo-50 p-6 rounded-lg border">
             <h2 className="text-lg font-semibold mb-4 flex items-center">
               <span className="mr-2 text-blue-600">⚙️</span>
-              CRAFT Model
+              CRAFT Model (Max: 1GB)
             </h2>
             
             {!uploadedModel ? (
               <div className="text-center">
                 <div className="border-2 border-dashed border-blue-300 rounded-lg p-8 hover:border-blue-400 transition-colors">
                   <div className="text-4xl text-blue-400 mx-auto mb-4">📤</div>
-                  <p className="text-gray-600 mb-4">Upload your CRAFT model file</p>
+                  <p className="text-gray-600 mb-4">Upload your CRAFT model file (.pth or .pt)</p>
+                  <p className="text-sm text-gray-500 mb-4">Maximum file size: 1GB</p>
+                  
                   <button
                     onClick={() => modelFileRef.current?.click()}
                     disabled={modelUploading}
@@ -358,7 +479,19 @@ const CraftTester = () => {
                       </>
                     )}
                   </button>
-                  <p className="text-xs text-gray-500 mt-2">Supports .pth and .pt files</p>
+                  
+                  {/* Upload Progress Bar */}
+                  {modelUploading && (
+                    <div className="mt-4">
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div 
+                          className="bg-blue-600 h-2 rounded-full transition-all duration-300" 
+                          style={{ width: `${uploadProgress}%` }}
+                        ></div>
+                      </div>
+                      <p className="text-sm text-gray-600 mt-1">{uploadProgress}% uploaded</p>
+                    </div>
+                  )}
                   
                   <input
                     type="file"
@@ -399,7 +532,7 @@ const CraftTester = () => {
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <span className="text-gray-500">Size:</span>
-                    <span className="ml-2 font-medium">{formatFileSize(uploadedModel.size)}</span>
+                    <span className="ml-2 font-medium">{uploadedModel.size_mb ? `${uploadedModel.size_mb}MB` : formatFileSize(uploadedModel.size)}</span>
                   </div>
                   <div>
                     <span className="text-gray-500">Status:</span>
@@ -407,7 +540,29 @@ const CraftTester = () => {
                       {uploadedModel.status}
                     </span>
                   </div>
+                  {uploadedModel.device && (
+                    <div className="col-span-2">
+                      <span className="text-gray-500">Device:</span>
+                      <span className="ml-2 font-medium">{uploadedModel.device}</span>
+                    </div>
+                  )}
                 </div>
+                
+                {/* Model Details */}
+                {uploadedModel.model_details && Object.keys(uploadedModel.model_details).length > 0 && (
+                  <div className="mt-3 pt-3 border-t">
+                    <details>
+                      <summary className="text-sm font-medium cursor-pointer">Model Details</summary>
+                      <div className="mt-2 text-xs text-gray-600">
+                        {Object.entries(uploadedModel.model_details).map(([key, value]) => (
+                          <div key={key}>
+                            <span className="font-medium">{key}:</span> {String(value)}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -463,18 +618,19 @@ const CraftTester = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Canvas Size
                   </label>
-                  <input
-                    type="number"
-                    min="640"
-                    max="2560"
-                    step="320"
+                  <select
                     value={modelConfig.canvasSize}
                     onChange={(e) => setModelConfig(prev => ({
                       ...prev,
                       canvasSize: parseInt(e.target.value)
                     }))}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                  />
+                  >
+                    <option value={640}>640</option>
+                    <option value={1280}>1280</option>
+                    <option value={1920}>1920</option>
+                    <option value={2560}>2560</option>
+                  </select>
                 </div>
                 
                 <div>
@@ -665,6 +821,14 @@ const CraftTester = () => {
                           <div className="text-xs text-gray-500">
                             {result.processingTime.toFixed(0)}ms
                           </div>
+                          <div className={`text-xs px-1 rounded ${
+                            result.status === 'success' ? 'bg-green-100 text-green-700' :
+                            result.status.includes('fallback') ? 'bg-yellow-100 text-yellow-700' :
+                            'bg-red-100 text-red-700'
+                          }`}>
+                            {result.status === 'success' ? 'CRAFT' : 
+                             result.status.includes('fallback') ? 'Mock' : 'Error'}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -688,8 +852,25 @@ const CraftTester = () => {
                         <span className="px-2 py-1 bg-purple-100 text-purple-800 rounded">
                           {detectionResults[activeResultIndex].processingTime.toFixed(0)}ms
                         </span>
+                        <span className={`px-2 py-1 rounded text-xs ${
+                          detectionResults[activeResultIndex].status === 'success' ? 'bg-green-100 text-green-800' :
+                          detectionResults[activeResultIndex].status.includes('fallback') ? 'bg-yellow-100 text-yellow-800' :
+                          'bg-red-100 text-red-800'
+                        }`}>
+                          {detectionResults[activeResultIndex].status === 'success' ? 'CRAFT Detection' :
+                           detectionResults[activeResultIndex].status.includes('fallback') ? 'Mock Data' :
+                           'Detection Error'}
+                        </span>
                       </div>
                     </div>
+                    
+                    {detectionResults[activeResultIndex].error && (
+                      <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg">
+                        <p className="text-red-800 text-sm">
+                          <strong>Error:</strong> {detectionResults[activeResultIndex].error}
+                        </p>
+                      </div>
+                    )}
                     
                     <div className="relative">
                       <img
@@ -707,39 +888,29 @@ const CraftTester = () => {
                         }}
                       />
                       
-                      {/* Overlay for detection boxes with accurate positioning */}
                       {imageDimensions && (
                         <div className="absolute inset-0 pointer-events-none">
                           {detectionResults[activeResultIndex].detections.map((detection, idx) => {
-                            // Calculate scale factors
-                            const scaleX = imageDimensions.displayWidth / imageDimensions.width;
-                            const scaleY = imageDimensions.displayHeight / imageDimensions.height;
-                            
-                            // Calculate actual displayed image area (object-contain)
                             const imgAspect = imageDimensions.width / imageDimensions.height;
                             const containerAspect = imageDimensions.displayWidth / imageDimensions.displayHeight;
                             
                             let actualWidth, actualHeight, offsetX, offsetY;
                             
                             if (imgAspect > containerAspect) {
-                              // Image is wider - fit to width
                               actualWidth = imageDimensions.displayWidth;
                               actualHeight = imageDimensions.displayWidth / imgAspect;
                               offsetX = 0;
                               offsetY = (imageDimensions.displayHeight - actualHeight) / 2;
                             } else {
-                              // Image is taller - fit to height
                               actualHeight = imageDimensions.displayHeight;
                               actualWidth = imageDimensions.displayHeight * imgAspect;
                               offsetY = 0;
                               offsetX = (imageDimensions.displayWidth - actualWidth) / 2;
                             }
                             
-                            // Calculate final scale factors for the actual displayed image
                             const finalScaleX = actualWidth / imageDimensions.width;
                             const finalScaleY = actualHeight / imageDimensions.height;
                             
-                            // Convert bbox coordinates to display coordinates
                             const x1 = detection.bbox[0] * finalScaleX + offsetX;
                             const y1 = detection.bbox[1] * finalScaleY + offsetY;
                             const x2 = detection.bbox[2] * finalScaleX + offsetX;
@@ -795,6 +966,18 @@ const CraftTester = () => {
                         </table>
                       </div>
                     </div>
+                    
+                    {detectionResults[activeResultIndex].deviceUsed && (
+                      <div className="mt-4 p-3 bg-gray-50 rounded-lg">
+                        <h5 className="text-sm font-medium mb-1">Processing Information</h5>
+                        <div className="text-xs text-gray-600">
+                          <div>Device: {detectionResults[activeResultIndex].deviceUsed}</div>
+                          {detectionResults[activeResultIndex].modelInfo && (
+                            <div>Model: {detectionResults[activeResultIndex].modelInfo.model_architecture || 'CRAFT'}</div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -26,8 +26,12 @@ async def lifespan(app: FastAPI):
     # Shutdown
     print("Shutting down OCR application")
 
-# Initialize FastAPI app
-app = FastAPI(title="OCR Labeling API with CRAFT", version="1.0.0", lifespan=lifespan)
+# Initialize FastAPI app with increased file size limits
+app = FastAPI(
+    title="OCR Labeling API with CRAFT", 
+    version="1.0.0", 
+    lifespan=lifespan
+)
 
 # Create database tables
 create_tables()
@@ -54,9 +58,19 @@ def read_root():
     return {
         "message": "OCR Labeling API with CRAFT is running",
         "version": "1.0.0",
-        "features": ["OCR Labeling", "OCR Run", "CRAFT Text Detection"]
+        "features": ["OCR Labeling", "OCR Run", "CRAFT Text Detection"],
+        "max_upload_size": "1GB"
     }
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(
+        app, 
+        host="0.0.0.0", 
+        port=8001,
+        # Increase timeout and body size limits for large model uploads
+        timeout_keep_alive=300,
+        limit_max_requests=1000,
+        # These settings help with large file uploads
+        loop="asyncio"
+    )

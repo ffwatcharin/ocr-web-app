@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../utils/api';
-import { FaPlus, FaMousePointer, FaTrash, FaUpload, FaCamera, FaDownload, FaEye, FaEyeSlash } from 'react-icons/fa';
+import { FaPlus, FaMousePointer, FaTrash, FaUpload, FaCamera, FaDownload, FaEye, FaEyeSlash, FaRobot, FaCog } from 'react-icons/fa';
 import JSZip from 'jszip';
 
 const ImageLabeler = ({ imagePath, processedResult }) => {
@@ -13,10 +13,22 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [imageMetadata, setImageMetadata] = useState(null);
   const [importing, setImporting] = useState(false);
   const [snapping, setSnapping] = useState(false);
-  const [labelVisibility, setLabelVisibility] = useState({}); // Track visibility of each label
+  const [labelVisibility, setLabelVisibility] = useState({});
   
   // Add state to store original filename from API response
   const [originalFilename, setOriginalFilename] = useState(null);
+  
+  // CRAFT integration states
+  const [craftStatus, setCraftStatus] = useState(null);
+  const [craftProcessing, setCraftProcessing] = useState(false);
+  const [showCraftPanel, setShowCraftPanel] = useState(false);
+  const [craftConfig, setCraftConfig] = useState({
+    textThreshold: 0.7,
+    linkThreshold: 0.4,
+    lowText: 0.4,
+    canvasSize: 1280,
+    magRatio: 1.5
+  });
   
   // Drawing states
   const [mode, setMode] = useState('select'); // 'select', 'rect'
@@ -24,7 +36,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [drawStartPoint, setDrawStartPoint] = useState({ x: 0, y: 0 });
   const [drawEndPoint, setDrawEndPoint] = useState({ x: 0, y: 0 });
   
-  // 🆕 Mouse position state for crosshair
+  // Mouse position state for crosshair
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
   const [showCrosshair, setShowCrosshair] = useState(false);
   
@@ -39,12 +51,105 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const containerRef = useRef(null);
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
-  const labelListRef = useRef(null); // 🆕 Add ref for label list container
+  const labelListRef = useRef(null);
   
   // Constants for bounding box colors
   const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
   
-  // Load image and existing labels
+  // Load CRAFT status on component mount
+  useEffect(() => {
+    loadCraftStatus();
+  }, []);
+  
+  // Load CRAFT status
+  const loadCraftStatus = async () => {
+    try {
+      const response = await api.get('/craft/status');
+      setCraftStatus(response.data);
+    } catch (error) {
+      console.error('Error loading CRAFT status:', error);
+      setCraftStatus({ 
+        service_status: 'error', 
+        model_loaded: false,
+        message: 'CRAFT service unavailable'
+      });
+    }
+  };
+  
+  // Run CRAFT detection on current image
+  const runCraftDetection = async () => {
+    if (!imagePath) {
+      setMessage({ type: 'error', text: 'No image loaded' });
+      return;
+    }
+    
+    setCraftProcessing(true);
+    setMessage(null);
+    
+    try {
+      // Create FormData for CRAFT detection
+      const formData = new FormData();
+      formData.append('image_path', imagePath);
+      formData.append('text_threshold', craftConfig.textThreshold);
+      formData.append('link_threshold', craftConfig.linkThreshold);
+      formData.append('low_text', craftConfig.lowText);
+      formData.append('canvas_size', craftConfig.canvasSize);
+      formData.append('mag_ratio', craftConfig.magRatio);
+      
+      const response = await api.post('/craft/detect-for-labeling', formData);
+      
+      if (response.data.success) {
+        // Replace current labels with CRAFT detections
+        const craftLabels = response.data.detections.map(detection => ({
+          coordinates: detection.coordinates,
+          text: detection.text || `CRAFT_${Math.random().toString(36).substr(2, 5)}`,
+          type: 'rect',
+          source: 'craft'
+        }));
+        
+        setLabels(craftLabels);
+        
+        // Initialize visibility state for CRAFT labels
+        const initialVisibility = {};
+        craftLabels.forEach((_, index) => {
+          initialVisibility[index] = true;
+        });
+        setLabelVisibility(initialVisibility);
+        
+        setMessage({ 
+          type: 'success', 
+          text: `CRAFT detected ${craftLabels.length} text regions in ${response.data.processing_time?.toFixed(0)}ms` 
+        });
+        
+        // Update CRAFT status
+        await loadCraftStatus();
+        
+      } else if (response.data.use_fallback) {
+        // Fallback to EasyOCR if CRAFT is not available
+        setMessage({ 
+          type: 'warning', 
+          text: 'CRAFT model not loaded. Using EasyOCR fallback detection.' 
+        });
+        loadImageAndLabels(); // This will use EasyOCR
+      } else {
+        setMessage({ type: 'error', text: response.data.message || 'CRAFT detection failed' });
+      }
+      
+    } catch (error) {
+      console.error('CRAFT detection error:', error);
+      setMessage({ type: 'error', text: 'CRAFT detection failed. Using EasyOCR fallback.' });
+      loadImageAndLabels(); // Fallback to EasyOCR
+    } finally {
+      setCraftProcessing(false);
+      
+      // Clear message after 5 seconds
+      setTimeout(() => {
+        setMessage(null);
+      }, 5000);
+    }
+  };
+  
+  // Load image and existing labels (with CRAFT integration)
   useEffect(() => {
     if (imagePath) {
       // If we have processed results, use those
@@ -62,7 +167,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         const ocrLabels = processedResult.detections.map(detection => ({
           coordinates: detection.coordinates,
           text: detection.text,
-          type: 'rect'
+          type: 'rect',
+          source: 'easyocr'
         }));
         
         setLabels(ocrLabels);
@@ -74,11 +180,26 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         });
         setLabelVisibility(initialVisibility);
       } else {
-        // Otherwise load and process the image
+        // Check if CRAFT model is available and ask user preference
+        if (craftStatus?.model_loaded) {
+          const useCraft = window.confirm(
+            'CRAFT model is available! Would you like to use CRAFT detection instead of EasyOCR?\n\n' +
+            'CRAFT: Custom trained model for text detection\n' +
+            'EasyOCR: General purpose OCR with text recognition\n\n' +
+            'Click OK for CRAFT or Cancel for EasyOCR'
+          );
+          
+          if (useCraft) {
+            runCraftDetection();
+            return;
+          }
+        }
+        
+        // Otherwise load and process the image with EasyOCR
         loadImageAndLabels();
       }
     }
-  }, [imagePath, processedResult]);
+  }, [imagePath, processedResult, craftStatus]);
 
   // Update metadata when image is loaded
   useEffect(() => {
@@ -168,6 +289,16 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         return;
       }
 
+      // For Mac: Cmd+R, For Windows/Linux: Ctrl+R - Run CRAFT detection
+      if (modifierKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (craftStatus?.model_loaded && !craftProcessing) {
+          runCraftDetection();
+        }
+        return;
+      }
+
       // ESC key to switch back to select mode
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -186,7 +317,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [labels.length, labelVisibility]); // Add dependencies to ensure fresh state
+  }, [labels.length, labelVisibility, craftStatus, craftProcessing]); 
 
   // Prevent accidental page refresh
   useEffect(() => {
@@ -209,7 +340,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [labels.length]); // Re-run when labels change
+  }, [labels.length]); 
   
   // Function to update image metadata consistently with better error handling
   const updateImageMetadata = () => {
@@ -260,7 +391,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           // Add type property if it doesn't exist
           const typedLabels = labelsResponse.data.labels.map(label => ({
             ...label,
-            type: label.type || 'rect'
+            type: label.type || 'rect',
+            source: label.source || 'manual'
           }));
           setLabels(typedLabels);
           
@@ -275,7 +407,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           const ocrLabels = response.data.detections.map(detection => ({
             coordinates: detection.coordinates,
             text: detection.text,
-            type: 'rect'
+            type: 'rect',
+            source: 'easyocr'
           }));
           setLabels(ocrLabels);
           
@@ -291,7 +424,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         const ocrLabels = response.data.detections.map(detection => ({
           coordinates: detection.coordinates,
           text: detection.text,
-          type: 'rect'
+          type: 'rect',
+          source: 'easyocr'
         }));
         setLabels(ocrLabels);
         
@@ -416,6 +550,114 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return lastDotIndex !== -1 ? originalFileName.substring(0, lastDotIndex) : originalFileName;
   };
   
+  // Render CRAFT control panel
+  const renderCraftPanel = () => {
+    if (!showCraftPanel) return null;
+    
+    return (
+      <div className="mb-4 p-4 bg-gradient-to-r from-purple-50 to-blue-50 rounded-lg border border-purple-200">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-lg font-semibold text-purple-800 flex items-center">
+            <FaRobot className="mr-2" />
+            CRAFT Text Detection
+          </h3>
+          <button
+            onClick={() => setShowCraftPanel(false)}
+            className="text-gray-500 hover:text-gray-700"
+          >
+            ×
+          </button>
+        </div>
+        
+        {/* CRAFT Status */}
+        <div className="mb-3 p-3 bg-white rounded-lg border">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-sm font-medium">Status: </span>
+              <span className={`px-2 py-1 rounded-full text-xs ${
+                craftStatus?.model_loaded 
+                  ? 'bg-green-100 text-green-800' 
+                  : 'bg-red-100 text-red-800'
+              }`}>
+                {craftStatus?.model_loaded ? 'Model Loaded' : 'No Model'}
+              </span>
+            </div>
+            <div className="text-sm text-gray-600">
+              Device: {craftStatus?.device_info?.device_type?.toUpperCase() || 'Unknown'}
+            </div>
+          </div>
+          
+          {craftStatus?.model_info && Object.keys(craftStatus.model_info).length > 0 && (
+            <div className="mt-2 text-xs text-gray-600">
+              Model: {craftStatus.model_info.model_architecture || 'CRAFT'} 
+              {craftStatus.model_info.epoch && ` (Epoch: ${craftStatus.model_info.epoch})`}
+            </div>
+          )}
+        </div>
+        
+        {/* CRAFT Configuration */}
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-3">
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">
+              Text Threshold
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="1"
+              step="0.1"
+              value={craftConfig.textThreshold}
+              onChange={(e) => setCraftConfig(prev => ({
+                ...prev,
+                textThreshold: parseFloat(e.target.value)
+              }))}
+              className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
+            />
+          </div>
+        </div>
+        
+        {/* CRAFT Actions */}
+        <div className="flex space-x-2">
+          <button
+            onClick={runCraftDetection}
+            disabled={!imagePath || craftProcessing || !craftStatus?.model_loaded}
+            className={`flex-1 px-4 py-2 rounded flex items-center justify-center ${
+              !imagePath || craftProcessing || !craftStatus?.model_loaded
+                ? 'bg-gray-300 cursor-not-allowed'
+                : 'bg-purple-600 hover:bg-purple-700 text-white'
+            }`}
+          >
+            {craftProcessing ? (
+              <>
+                <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2"></div>
+                Processing...
+              </>
+            ) : (
+              <>
+                <FaRobot className="mr-2" />
+                Run CRAFT Detection
+              </>
+            )}
+          </button>
+          
+          <button
+            onClick={loadCraftStatus}
+            className="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded flex items-center"
+            title="Refresh CRAFT status"
+          >
+            <FaCog className="text-gray-600" />
+          </button>
+        </div>
+        
+        {!craftStatus?.model_loaded && (
+          <div className="mt-3 p-2 bg-yellow-100 border border-yellow-300 rounded text-sm text-yellow-800">
+            <strong>No CRAFT model loaded.</strong> Go to the CRAFT Tester page to upload your trained model.
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // Snap image from bounding box with proper filename handling
   const snapBoundingBox = async (labelIndex) => {
     if (!image || !labels[labelIndex] || !imageMetadata) {
@@ -481,7 +723,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         
         // Create filename using proper base filename function
         const baseFileName = getBaseFileName();
-        const fileName = `${baseFileName}_label_${labelIndex + 1}`;
+        const source = label.source || 'unknown';
+        const fileName = `${baseFileName}_${source}_label_${labelIndex + 1}`;
         
         // Download image
         const imageUrl = URL.createObjectURL(blob);
@@ -509,7 +752,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           URL.revokeObjectURL(txtUrl);
         }, 0);
         
-        setMessage({ type: 'success', text: `Snapped label ${labelIndex + 1} successfully` });
+        setMessage({ type: 'success', text: `Snapped ${source.toUpperCase()} label ${labelIndex + 1} successfully` });
         
         // Clear message after 3 seconds
         setTimeout(() => {
@@ -593,7 +836,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         });
         
         // Create filename using proper base filename function
-        const fileName = `${baseFileName}_label_${i + 1}`;
+        const source = label.source || 'unknown';
+        const fileName = `${baseFileName}_${source}_label_${i + 1}`;
         
         // Add image file to ZIP
         zip.file(`${fileName}.jpg`, imageBlob);
@@ -609,7 +853,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       const a = document.createElement('a');
       a.href = url;
       // Use proper base filename for ZIP file
-      a.download = `${baseFileName}_labels.zip`;
+      a.download = `${baseFileName}_all_labels.zip`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -619,7 +863,18 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         URL.revokeObjectURL(url);
       }, 0);
       
-      setMessage({ type: 'success', text: `Created ZIP with all ${labels.length} labels successfully` });
+      // Count labels by source
+      const sourceCount = {};
+      labels.forEach(label => {
+        const source = label.source || 'unknown';
+        sourceCount[source] = (sourceCount[source] || 0) + 1;
+      });
+      
+      const sourceSummary = Object.entries(sourceCount)
+        .map(([source, count]) => `${count} ${source.toUpperCase()}`)
+        .join(', ');
+      
+      setMessage({ type: 'success', text: `Created ZIP with ${labels.length} labels (${sourceSummary}) successfully` });
       
       // Clear message after 3 seconds
       setTimeout(() => {
@@ -655,7 +910,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     };
   };
   
-  // 🆕 Updated mouse move handler with crosshair support
+  // Updated mouse move handler with crosshair support
   const handleSvgMouseMove = (e) => {
     // Update mouse position for crosshair (always track in rect mode)
     if (mode === 'rect') {
@@ -672,7 +927,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   };
   
-  // 🆕 Handle mouse enter/leave for crosshair visibility
+  // Handle mouse enter/leave for crosshair visibility
   const handleSvgMouseEnter = () => {
     if (mode === 'rect') {
       setShowCrosshair(true);
@@ -728,7 +983,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           { 
             coordinates: originalCoords.map(c => Math.round(c)), 
             text,
-            type: 'rect'
+            type: 'rect',
+            source: 'manual'
           }
         ];
         setLabels(newLabels);
@@ -759,7 +1015,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setResizing(true);
     setResizePoint(cornerType);
     setShowCrosshair(false); // Hide crosshair during resize
-    scrollToLabel(labelIndex); // 🆕 Scroll to selected label
+    scrollToLabel(labelIndex);
   };
   
   // Handle resize operation
@@ -837,7 +1093,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setDragging(true);
     setDragStart(getMousePosition(e));
     setShowCrosshair(false); // Hide crosshair during drag
-    scrollToLabel(labelIndex); // 🆕 Scroll to selected label
+    scrollToLabel(labelIndex);
   };
   
   // Handle drag operation
@@ -952,7 +1208,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   };
   
-  // 🆕 Delete all labels with confirmation
+  // Delete all labels with confirmation
   const deleteAllLabels = () => {
     if (labels.length === 0) {
       setMessage({ type: 'error', text: 'No labels to delete' });
@@ -1067,7 +1323,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
               importedLabels.push({
                 coordinates,
                 text,
-                type: 'rect'
+                type: 'rect',
+                source: 'imported'
               });
             }
           }
@@ -1136,6 +1393,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const renderModeButtons = () => {
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
     const shortcutText = isMac ? 'Cmd+G' : 'Ctrl+G';
+    const craftShortcutText = isMac ? 'Cmd+R' : 'Ctrl+R';
     
     return (
       <div className="flex space-x-2 mb-4">
@@ -1164,6 +1422,20 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         >
           <FaPlus className="mr-1" /> Rectangle
         </button>
+        
+        {/* CRAFT Detection Button */}
+        <button
+          onClick={() => setShowCraftPanel(!showCraftPanel)}
+          className={`flex items-center px-3 py-1 rounded ${
+            showCraftPanel ? 'bg-purple-600 text-white' : 'bg-purple-200 text-purple-800'
+          } ${!craftStatus?.model_loaded ? 'opacity-50' : ''}`}
+          title={`CRAFT Detection (${craftShortcutText}) ${!craftStatus?.model_loaded ? '- No model loaded' : ''}`}
+        >
+          <FaRobot className="mr-1" /> CRAFT
+          {craftStatus?.model_loaded && (
+            <span className="ml-1 w-2 h-2 bg-green-400 rounded-full"></span>
+          )}
+        </button>
       </div>
     );
   };
@@ -1175,11 +1447,13 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           <h2 className="text-xl font-bold">Image Labeler</h2>
           
           <div className="flex flex-col items-end space-y-2">
-            {/* แสดง message และ filename ในบรรทัดแรก */}
+            {/* Show message and filename */}
             <div className="flex items-center space-x-4">
               {message && (
                 <div className={`px-3 py-1 rounded text-sm ${
-                  message.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                  message.type === 'success' ? 'bg-green-100 text-green-800' : 
+                  message.type === 'warning' ? 'bg-yellow-100 text-yellow-800' :
+                  'bg-red-100 text-red-800'
                 }`}>
                   {message.text}
                 </div>
@@ -1194,11 +1468,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
               )}
             </div>
             
-            {/* แสดงปุ่มต่างๆ ในบรรทัดที่สอง */}
+            {/* Show buttons */}
             <div className="flex items-center space-x-2">
               {/* Keyboard shortcuts help */}
               <div className="bg-blue-50 px-3 py-1 rounded text-xs text-blue-700 border border-blue-200">
-                <span className="font-medium">Shortcuts:</span> {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+G' : 'Ctrl+G'} (Rectangle) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (Toggle) | ESC (Select)
+                <span className="font-medium">Shortcuts:</span> {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+G' : 'Ctrl+G'} (Rectangle) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (CRAFT) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (Toggle) | ESC (Select)
               </div>
               
               {/* Snap All button */}
@@ -1287,6 +1561,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           <div className="md:col-span-2">
             <div className="bg-white p-4 rounded shadow">
               {renderModeButtons()}
+              {renderCraftPanel()}
               <div className="relative" ref={containerRef}>
                 <img 
                   src={image.src} 
@@ -1321,7 +1596,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   preserveAspectRatio="none"
                   viewBox={imageMetadata ? `0 0 ${imageMetadata.displayWidth} ${imageMetadata.displayHeight}` : "0 0 100 100"}
                 >
-                  {/* 🆕 Crosshair Lines */}
+                  {/* Crosshair Lines */}
                   {showCrosshair && mode === 'rect' && !isDrawing && !resizing && !dragging && imageMetadata && (
                     <g className="crosshair" style={{ pointerEvents: 'none' }}>
                       {/* Vertical line */}
@@ -1363,7 +1638,16 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                     if (!label.coordinates || label.coordinates.length < 4 || !isLabelVisible) return null;
                     
                     const displayCoords = transformToDisplayCoords(label.coordinates);
-                    const color = COLORS[index % COLORS.length];
+                    
+                    // Use different colors based on source
+                    let color = COLORS[index % COLORS.length];
+                    if (label.source === 'craft') {
+                      color = '#9F7AEA'; // Purple for CRAFT
+                    } else if (label.source === 'easyocr') {
+                      color = '#4299E1'; // Blue for EasyOCR
+                    } else if (label.source === 'manual') {
+                      color = '#48BB78'; // Green for manual
+                    }
                     
                     const { x, y, width, height } = getRectFromCorners(displayCoords);
                     
@@ -1381,10 +1665,24 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           onClick={(e) => {
                             e.stopPropagation();
                             setActiveLabel(index);
-                            scrollToLabel(index); // 🆕 Scroll to selected label when clicking on rect
+                            scrollToLabel(index);
                           }}
                           onMouseDown={(e) => handleDragStart(e, index)}
                         />
+                        
+                        {/* Label source indicator */}
+                        {label.source && (
+                          <text
+                            x={x + 2}
+                            y={y - 2}
+                            fontSize="10"
+                            fill={color}
+                            fontWeight="bold"
+                            style={{ pointerEvents: 'none' }}
+                          >
+                            {label.source.toUpperCase()}
+                          </text>
+                        )}
                         
                         {/* Resize handles (shown only for active label) */}
                         {activeLabel === index && (
@@ -1477,7 +1775,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   >
                     <FaEyeSlash className="inline mr-1" /> All
                   </button>
-                  {/* 🆕 Delete all labels button */}
+                  {/* Delete all labels button */}
                   {labels.length > 0 && (
                     <button
                       onClick={deleteAllLabels}
@@ -1489,12 +1787,54 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                   )}
                 </div>
               </div>
+              
+              {/* Label count by source */}
+              {labels.length > 0 && (
+                <div className="mb-3 text-xs">
+                  {(() => {
+                    const sourceCount = {};
+                    labels.forEach(label => {
+                      const source = label.source || 'unknown';
+                      sourceCount[source] = (sourceCount[source] || 0) + 1;
+                    });
+                    
+                    return (
+                      <div className="flex flex-wrap gap-1">
+                        {Object.entries(sourceCount).map(([source, count]) => (
+                          <span
+                            key={source}
+                            className={`px-2 py-1 rounded-full text-xs ${
+                              source === 'craft' ? 'bg-purple-100 text-purple-800' :
+                              source === 'easyocr' ? 'bg-blue-100 text-blue-800' :
+                              source === 'manual' ? 'bg-green-100 text-green-800' :
+                              'bg-gray-100 text-gray-800'
+                            }`}
+                          >
+                            {count} {source.toUpperCase()}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+              
               {labels.length === 0 ? (
                 <p className="text-gray-500">No labels detected</p>
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto" ref={labelListRef}>
                   {labels.map((label, index) => {
                     const isVisible = labelVisibility[index] !== false;
+                    
+                    // Get source-specific color
+                    let sourceColor = COLORS[index % COLORS.length];
+                    if (label.source === 'craft') {
+                      sourceColor = '#9F7AEA';
+                    } else if (label.source === 'easyocr') {
+                      sourceColor = '#4299E1';
+                    } else if (label.source === 'manual') {
+                      sourceColor = '#48BB78';
+                    }
                     
                     return (
                       <div 
@@ -1508,11 +1848,21 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           <div className="flex items-center space-x-2">
                             <div 
                               className="w-3 h-3 rounded"
-                              style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                              style={{ backgroundColor: sourceColor }}
                             ></div>
                             <span className="font-medium text-sm">
                               Label {index + 1}
                             </span>
+                            {label.source && (
+                              <span className={`text-xs px-1 py-0.5 rounded ${
+                                label.source === 'craft' ? 'bg-purple-100 text-purple-700' :
+                                label.source === 'easyocr' ? 'bg-blue-100 text-blue-700' :
+                                label.source === 'manual' ? 'bg-green-100 text-green-700' :
+                                'bg-gray-100 text-gray-700'
+                              }`}>
+                                {label.source.toUpperCase()}
+                              </span>
+                            )}
                             {!isVisible && (
                               <span className="text-xs text-gray-500">(Hidden)</span>
                             )}
