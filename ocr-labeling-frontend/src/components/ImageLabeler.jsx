@@ -1,7 +1,25 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../utils/api';
-import { FaPlus, FaMousePointer, FaTrash, FaUpload, FaCamera, FaDownload, FaEye, FaEyeSlash, FaRobot, FaCog } from 'react-icons/fa';
+import {
+  fetchCraftStatus,
+  processImage as processImageApi,
+  loadLabelsForImage,
+  runCraftDetectForLabeling
+} from '../utils/api-labeling';
+import { FaTrash, FaUpload, FaCamera, FaDownload, FaEye, FaEyeSlash } from 'react-icons/fa';
 import JSZip from 'jszip';
+import ModeButtons from './ModeButtons';
+import CraftPanel from './CraftPanel';
+import LabelsSidebar from './LabelsSidebar';
+import ImageHeader from './ImageHeader';
+import {
+  formatCoordinates as formatCoordinatesUtil,
+  getRectFromCorners as getRectFromCornersUtil,
+  transformToDisplayCoords as transformToDisplayCoordsUtil,
+  transformToOriginalCoords as transformToOriginalCoordsUtil
+} from '../utils/labeling';
+import useLabelEditor from '../hooks/useLabelEditor';
+import useLabelerHotkeys from '../hooks/useLabelerHotkeys';
 
 const ImageLabeler = ({ imagePath, processedResult }) => {
   const [loading, setLoading] = useState(false);
@@ -30,28 +48,51 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     magRatio: 1.5
   });
   
-  // Drawing states
-  const [mode, setMode] = useState('select'); // 'select', 'rect'
-  const [isDrawing, setIsDrawing] = useState(false);
-  const [drawStartPoint, setDrawStartPoint] = useState({ x: 0, y: 0 });
-  const [drawEndPoint, setDrawEndPoint] = useState({ x: 0, y: 0 });
-  
-  // Mouse position state for crosshair
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
-  const [showCrosshair, setShowCrosshair] = useState(false);
-  
-  // Resize and drag states
-  const [resizing, setResizing] = useState(false);
-  const [resizePoint, setResizePoint] = useState(null);
-  const [dragging, setDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  
-  const svgRef = useRef(null);
+  const {
+    mode,
+    setMode,
+    isDrawing,
+    setIsDrawing,
+    drawStartPoint,
+    setDrawStartPoint,
+    drawEndPoint,
+    setDrawEndPoint,
+    mousePosition,
+    setMousePosition,
+    showCrosshair,
+    setShowCrosshair,
+    resizing,
+    setResizing,
+    resizePoint,
+    setResizePoint,
+    dragging,
+    setDragging,
+    dragStart,
+    setDragStart,
+    svgRef,
+    getMousePosition,
+  } = useLabelEditor({
+    getScaleFactors,
+    scrollToLabel,
+  });
   const imageRef = useRef(null);
   const containerRef = useRef(null);
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
   const labelListRef = useRef(null);
+  // Register hotkeys
+  useLabelerHotkeys({
+    labels,
+    labelVisibility,
+    craftStatus,
+    craftProcessing,
+    setMode,
+    setIsDrawing,
+    setShowCrosshair,
+    toggleAllLabels,
+    runCraftDetection,
+    setActiveLabel,
+  });
   
   // Constants for bounding box colors
   const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
@@ -62,10 +103,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   }, []);
   
   // Load CRAFT status
-  const loadCraftStatus = async () => {
+  async function loadCraftStatus() {
     try {
-      const response = await api.get('/craft/status');
-      setCraftStatus(response.data);
+      const data = await fetchCraftStatus();
+      setCraftStatus(data);
     } catch (error) {
       console.error('Error loading CRAFT status:', error);
       setCraftStatus({ 
@@ -74,10 +115,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         message: 'CRAFT service unavailable'
       });
     }
-  };
+  }
   
   // Run CRAFT detection on current image
-  const runCraftDetection = async () => {
+  async function runCraftDetection() {
     if (!imagePath) {
       setMessage({ type: 'error', text: 'No image loaded' });
       return;
@@ -87,20 +128,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setMessage(null);
     
     try {
-      // Create FormData for CRAFT detection
-      const formData = new FormData();
-      formData.append('image_path', imagePath);
-      formData.append('text_threshold', craftConfig.textThreshold);
-      formData.append('link_threshold', craftConfig.linkThreshold);
-      formData.append('low_text', craftConfig.lowText);
-      formData.append('canvas_size', craftConfig.canvasSize);
-      formData.append('mag_ratio', craftConfig.magRatio);
+      const response = await runCraftDetectForLabeling(imagePath, craftConfig);
       
-      const response = await api.post('/craft/detect-for-labeling', formData);
-      
-      if (response.data.success) {
+      if (response.success) {
         // Replace current labels with CRAFT detections
-        const craftLabels = response.data.detections.map(detection => ({
+        const craftLabels = response.detections.map(detection => ({
           coordinates: detection.coordinates,
           text: detection.text || `CRAFT_${Math.random().toString(36).substr(2, 5)}`,
           type: 'rect',
@@ -118,13 +150,13 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         
         setMessage({ 
           type: 'success', 
-          text: `CRAFT detected ${craftLabels.length} text regions in ${response.data.processing_time?.toFixed(0)}ms` 
+          text: `CRAFT detected ${craftLabels.length} text regions in ${response.processing_time?.toFixed(0)}ms` 
         });
         
         // Update CRAFT status
         await loadCraftStatus();
         
-      } else if (response.data.use_fallback) {
+      } else if (response.use_fallback) {
         // Fallback to EasyOCR if CRAFT is not available
         setMessage({ 
           type: 'warning', 
@@ -132,7 +164,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         });
         loadImageAndLabels(); // This will use EasyOCR
       } else {
-        setMessage({ type: 'error', text: response.data.message || 'CRAFT detection failed' });
+        setMessage({ type: 'error', text: response.message || 'CRAFT detection failed' });
       }
       
     } catch (error) {
@@ -147,7 +179,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         setMessage(null);
       }, 5000);
     }
-  };
+  }
   
   // Load image and existing labels (with CRAFT integration)
   useEffect(() => {
@@ -259,65 +291,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     };
   }, [resizing, dragging]);
 
-  // Add keyboard shortcut for rectangle mode
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Check if user is in a text input
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-        return;
-      }
-
-      // For Mac: Cmd+G, For Windows/Linux: Ctrl+G
-      const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-      const modifierKey = isMac ? e.metaKey : e.ctrlKey;
-
-      if (modifierKey && e.key.toLowerCase() === 'g') {
-        e.preventDefault();
-        e.stopPropagation();
-        setMode('rect');
-        setIsDrawing(false);
-        // Show crosshair immediately when switching to rect mode
-        setShowCrosshair(true);
-        return;
-      }
-
-      // For Mac: Cmd+H, For Windows/Linux: Ctrl+H - Smart toggle all labels
-      if (modifierKey && e.key.toLowerCase() === 'h') {
-        e.preventDefault();
-        e.stopPropagation();
-        toggleAllLabels();
-        return;
-      }
-
-      // For Mac: Cmd+R, For Windows/Linux: Ctrl+R - Run CRAFT detection
-      if (modifierKey && e.key.toLowerCase() === 'r') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (craftStatus?.model_loaded && !craftProcessing) {
-          runCraftDetection();
-        }
-        return;
-      }
-
-      // ESC key to switch back to select mode
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setMode('select');
-        setIsDrawing(false);
-        setActiveLabel(null);
-        return;
-      }
-    };
-
-    // Add event listener
-    window.addEventListener('keydown', handleKeyDown, true);
-
-    // Cleanup function
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [labels.length, labelVisibility, craftStatus, craftProcessing]); 
+  // Hotkeys moved to hook
 
   // Prevent accidental page refresh
   useEffect(() => {
@@ -362,34 +336,30 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   };
   
-  const loadImageAndLabels = async () => {
+  async function loadImageAndLabels() {
     try {
       setLoading(true);
       setMessage(null);
       
-      // Create FormData and send data as FormData
-      const formData = new FormData();
-      formData.append('image_path', imagePath);
-      
-      const response = await api.post('/process-image', formData);
+      const response = await processImageApi(imagePath);
       
       // Set the image
       setImage({
-        path: response.data.image_path,
-        src: response.data.base64_image
+        path: response.image_path,
+        src: response.base64_image
       });
       
       // Store original filename from API response
-      if (response.data.original_filename) {
-        setOriginalFilename(response.data.original_filename);
+      if (response.original_filename) {
+        setOriginalFilename(response.original_filename);
       }
       
       // Now try to load existing labels
       try {
-        const labelsResponse = await api.get(`/load-labels/${imagePath}`);
-        if (labelsResponse.data.labels && labelsResponse.data.labels.length > 0) {
+        const labelsResponse = await loadLabelsForImage(imagePath);
+        if (labelsResponse.labels && labelsResponse.labels.length > 0) {
           // Add type property if it doesn't exist
-          const typedLabels = labelsResponse.data.labels.map(label => ({
+          const typedLabels = labelsResponse.labels.map(label => ({
             ...label,
             type: label.type || 'rect',
             source: label.source || 'manual'
@@ -404,7 +374,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           setLabelVisibility(initialVisibility);
         } else {
           // If no existing labels, use EasyOCR detections
-          const ocrLabels = response.data.detections.map(detection => ({
+          const ocrLabels = response.detections.map(detection => ({
             coordinates: detection.coordinates,
             text: detection.text,
             type: 'rect',
@@ -421,7 +391,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         }
       } catch (labelErr) {
         // If loading labels fails, use EasyOCR detections
-        const ocrLabels = response.data.detections.map(detection => ({
+        const ocrLabels = response.detections.map(detection => ({
           coordinates: detection.coordinates,
           text: detection.text,
           type: 'rect',
@@ -442,59 +412,34 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  // Get scale factors with safety checks
-  const getScaleFactors = () => {
+  // Get scale factors with safety checks (function declaration for hoisting)
+  function getScaleFactors() {
     if (!imageMetadata || !imageMetadata.width || !imageMetadata.height || 
         !imageMetadata.displayWidth || !imageMetadata.displayHeight) {
       return { scaleX: 1, scaleY: 1 };
     }
-    
-    // Calculate actual scaling factors based on current displayed vs natural dimensions
     const scaleX = imageMetadata.displayWidth / imageMetadata.width;
     const scaleY = imageMetadata.displayHeight / imageMetadata.height;
-    
-    // Safety check for invalid scale factors
     if (!isFinite(scaleX) || !isFinite(scaleY) || scaleX <= 0 || scaleY <= 0) {
       return { scaleX: 1, scaleY: 1 };
     }
-    
     return { scaleX, scaleY };
-  };
+  }
   
-  // Transform original image coordinates to display coordinates
+  // Transform coordinate helpers (wrapping utils with current scale)
   const transformToDisplayCoords = (coords) => {
-    if (!coords || coords.length < 4) return coords;
-    
     const { scaleX, scaleY } = getScaleFactors();
-    const transformedCoords = [];
-    
-    for (let i = 0; i < coords.length; i += 2) {
-      transformedCoords.push(coords[i] * scaleX);
-      transformedCoords.push(coords[i + 1] * scaleY);
-    }
-    
-    return transformedCoords;
+    return transformToDisplayCoordsUtil(coords, scaleX, scaleY);
   };
-  
-  // Transform display coordinates to original image coordinates
   const transformToOriginalCoords = (coords) => {
-    if (!coords || coords.length < 4) return coords;
-    
     const { scaleX, scaleY } = getScaleFactors();
-    const transformedCoords = [];
-    
-    for (let i = 0; i < coords.length; i += 2) {
-      transformedCoords.push(coords[i] / scaleX);
-      transformedCoords.push(coords[i + 1] / scaleY);
-    }
-    
-    return transformedCoords;
+    return transformToOriginalCoordsUtil(coords, scaleX, scaleY);
   };
 
-  // Function to scroll to selected label in sidebar
-  const scrollToLabel = (labelIndex) => {
+  // Function to scroll to selected label in sidebar (function declaration for hoisting)
+  function scrollToLabel(labelIndex) {
     if (labelListRef.current) {
       const labelElement = labelListRef.current.children[labelIndex];
       if (labelElement) {
@@ -504,7 +449,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         });
       }
     }
-  };
+  }
 
   // Helper function to get base filename with proper priority order
   const getBaseFileName = () => {
@@ -550,113 +495,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     return lastDotIndex !== -1 ? originalFileName.substring(0, lastDotIndex) : originalFileName;
   };
   
-  // Render CRAFT control panel
-  const renderCraftPanel = () => {
-    if (!showCraftPanel) return null;
-    
-    return (
-      <div className="mb-4 p-4 bg-gradient-to-r from-purple-50 to-blue-50 rounded-lg border border-purple-200">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-lg font-semibold text-purple-800 flex items-center">
-            <FaRobot className="mr-2" />
-            CRAFT Text Detection
-          </h3>
-          <button
-            onClick={() => setShowCraftPanel(false)}
-            className="text-gray-500 hover:text-gray-700"
-          >
-            ×
-          </button>
-        </div>
-        
-        {/* CRAFT Status */}
-        <div className="mb-3 p-3 bg-white rounded-lg border">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-sm font-medium">Status: </span>
-              <span className={`px-2 py-1 rounded-full text-xs ${
-                craftStatus?.model_loaded 
-                  ? 'bg-green-100 text-green-800' 
-                  : 'bg-red-100 text-red-800'
-              }`}>
-                {craftStatus?.model_loaded ? 'Model Loaded' : 'No Model'}
-              </span>
-            </div>
-            <div className="text-sm text-gray-600">
-              Device: {craftStatus?.device_info?.device_type?.toUpperCase() || 'Unknown'}
-            </div>
-          </div>
-          
-          {craftStatus?.model_info && Object.keys(craftStatus.model_info).length > 0 && (
-            <div className="mt-2 text-xs text-gray-600">
-              Model: {craftStatus.model_info.model_architecture || 'CRAFT'} 
-              {craftStatus.model_info.epoch && ` (Epoch: ${craftStatus.model_info.epoch})`}
-            </div>
-          )}
-        </div>
-        
-        {/* CRAFT Configuration */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-3">
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">
-              Text Threshold
-            </label>
-            <input
-              type="number"
-              min="0"
-              max="1"
-              step="0.1"
-              value={craftConfig.textThreshold}
-              onChange={(e) => setCraftConfig(prev => ({
-                ...prev,
-                textThreshold: parseFloat(e.target.value)
-              }))}
-              className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
-            />
-          </div>
-        </div>
-        
-        {/* CRAFT Actions */}
-        <div className="flex space-x-2">
-          <button
-            onClick={runCraftDetection}
-            disabled={!imagePath || craftProcessing || !craftStatus?.model_loaded}
-            className={`flex-1 px-4 py-2 rounded flex items-center justify-center ${
-              !imagePath || craftProcessing || !craftStatus?.model_loaded
-                ? 'bg-gray-300 cursor-not-allowed'
-                : 'bg-purple-600 hover:bg-purple-700 text-white'
-            }`}
-          >
-            {craftProcessing ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2"></div>
-                Processing...
-              </>
-            ) : (
-              <>
-                <FaRobot className="mr-2" />
-                Run CRAFT Detection
-              </>
-            )}
-          </button>
-          
-          <button
-            onClick={loadCraftStatus}
-            className="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded flex items-center"
-            title="Refresh CRAFT status"
-          >
-            <FaCog className="text-gray-600" />
-          </button>
-        </div>
-        
-        {!craftStatus?.model_loaded && (
-          <div className="mt-3 p-2 bg-yellow-100 border border-yellow-300 rounded text-sm text-yellow-800">
-            <strong>No CRAFT model loaded.</strong> Go to the CRAFT Tester page to upload your trained model.
-          </div>
-        )}
-      </div>
-    );
-  };
+  // CRAFT panel now in separate component
 
   // Snap image from bounding box with proper filename handling
   const snapBoundingBox = async (labelIndex) => {
@@ -898,17 +737,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setDrawEndPoint(position);
   };
   
-  // Get mouse position relative to SVG
-  const getMousePosition = (e) => {
-    const svg = svgRef.current;
-    if (!svg) return { x: 0, y: 0 };
-    
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top
-    };
-  };
+  // getMousePosition provided by hook
   
   // Updated mouse move handler with crosshair support
   const handleSvgMouseMove = (e) => {
@@ -1172,41 +1001,30 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }));
   };
   
-  // Show all labels
-  const showAllLabels = () => {
+  // Show all labels (function declaration for hoisting)
+  function showAllLabels() {
     const allVisible = {};
     labels.forEach((_, index) => {
       allVisible[index] = true;
     });
     setLabelVisibility(allVisible);
-  };
+  }
   
-  // Hide all labels
-  const hideAllLabels = () => {
+  // Hide all labels (function declaration for hoisting)
+  function hideAllLabels() {
     const allHidden = {};
     labels.forEach((_, index) => {
       allHidden[index] = false;
     });
     setLabelVisibility(allHidden);
-  };
+  }
   
-  // Smart toggle all labels - if any are visible, hide all; if all are hidden, show all
-  const toggleAllLabels = () => {
-    // Don't do anything if there are no labels
-    if (labels.length === 0) {
-      return;
-    }
-    
-    // Count how many labels are currently visible
+  // Smart toggle all labels (function declaration for hoisting)
+  function toggleAllLabels() {
+    if (labels.length === 0) return;
     const visibleCount = labels.filter((_, index) => labelVisibility[index] !== false).length;
-    
-    // If any labels are visible, hide all; if all are hidden, show all
-    if (visibleCount > 0) {
-      hideAllLabels();
-    } else {
-      showAllLabels();
-    }
-  };
+    if (visibleCount > 0) hideAllLabels(); else showAllLabels();
+  }
   
   // Delete all labels with confirmation
   const deleteAllLabels = () => {
@@ -1362,195 +1180,28 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     reader.readAsText(file);
   };
   
-  const formatCoordinates = (coordinates) => {
-    if (!coordinates || coordinates.length < 4) return 'Invalid coordinates';
-    
-    // Format coordinates as readable (x,y) pairs
-    const points = [];
-    for (let i = 0; i < coordinates.length; i += 2) {
-      points.push(`(${coordinates[i]},${coordinates[i+1]})`);
-    }
-    
-    return points.join(', ');
-  };
+  // Re-exported utils for local JSX usage
+  const formatCoordinates = formatCoordinatesUtil;
+  const getRectFromCorners = getRectFromCornersUtil;
   
-  // Get rectangle coordinates from corner points
-  const getRectFromCorners = (coords) => {
-    if (!coords || coords.length < 8) return { x: 0, y: 0, width: 0, height: 0 };
-    
-    const xCoords = [coords[0], coords[2], coords[4], coords[6]];
-    const yCoords = [coords[1], coords[3], coords[5], coords[7]];
-    
-    const minX = Math.min(...xCoords);
-    const minY = Math.min(...yCoords);
-    const width = Math.max(...xCoords) - minX;
-    const height = Math.max(...yCoords) - minY;
-    
-    return { x: minX, y: minY, width, height };
-  };
-  
-  // Mode toggle buttons
-  const renderModeButtons = () => {
-    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-    const shortcutText = isMac ? 'Cmd+G' : 'Ctrl+G';
-    const craftShortcutText = isMac ? 'Cmd+R' : 'Ctrl+R';
-    
-    return (
-      <div className="flex space-x-2 mb-4">
-        <button
-          onClick={() => {
-            setMode('select');
-            setIsDrawing(false);
-            setShowCrosshair(false); // Hide crosshair when switching to select mode
-          }}
-          className={`flex items-center px-3 py-1 rounded ${
-            mode === 'select' ? 'bg-blue-600 text-white' : 'bg-gray-200'
-          }`}
-          title="Select Mode (ESC)"
-        >
-          <FaMousePointer className="mr-1" /> Select
-        </button>
-        <button
-          onClick={() => {
-            setMode('rect');
-            setShowCrosshair(true); // Show crosshair when clicking Rectangle button
-          }}
-          className={`flex items-center px-3 py-1 rounded ${
-            mode === 'rect' ? 'bg-blue-600 text-white' : 'bg-gray-200'
-          }`}
-          title={`Rectangle Mode (${shortcutText})`}
-        >
-          <FaPlus className="mr-1" /> Rectangle
-        </button>
-        
-        {/* CRAFT Detection Button */}
-        <button
-          onClick={() => setShowCraftPanel(!showCraftPanel)}
-          className={`flex items-center px-3 py-1 rounded ${
-            showCraftPanel ? 'bg-purple-600 text-white' : 'bg-purple-200 text-purple-800'
-          } ${!craftStatus?.model_loaded ? 'opacity-50' : ''}`}
-          title={`CRAFT Detection (${craftShortcutText}) ${!craftStatus?.model_loaded ? '- No model loaded' : ''}`}
-        >
-          <FaRobot className="mr-1" /> CRAFT
-          {craftStatus?.model_loaded && (
-            <span className="ml-1 w-2 h-2 bg-green-400 rounded-full"></span>
-          )}
-        </button>
-      </div>
-    );
-  };
+  // Mode buttons now in separate component
   
   return (
     <div>
-      <div className="mb-4">
-        <div className="flex justify-between items-start mb-4">
-          <h2 className="text-xl font-bold">Image Labeler</h2>
-          
-          <div className="flex flex-col items-end space-y-2">
-            {/* Show message and filename */}
-            <div className="flex items-center space-x-4">
-              {message && (
-                <div className={`px-3 py-1 rounded text-sm ${
-                  message.type === 'success' ? 'bg-green-100 text-green-800' : 
-                  message.type === 'warning' ? 'bg-yellow-100 text-yellow-800' :
-                  'bg-red-100 text-red-800'
-                }`}>
-                  {message.text}
-                </div>
-              )}
-              
-              {/* Display original filename if available */}
-              {originalFilename && (
-                <div className="bg-gray-100 px-3 py-1 rounded text-sm">
-                  <span className="text-gray-600">File: </span>
-                  <span className="font-medium">{originalFilename}</span>
-                </div>
-              )}
-            </div>
-            
-            {/* Show buttons */}
-            <div className="flex items-center space-x-2">
-              {/* Keyboard shortcuts help */}
-              <div className="bg-blue-50 px-3 py-1 rounded text-xs text-blue-700 border border-blue-200">
-                <span className="font-medium">Shortcuts:</span> {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+G' : 'Ctrl+G'} (Rectangle) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+R' : 'Ctrl+R'} (CRAFT) | {navigator.platform.toUpperCase().indexOf('MAC') >= 0 ? 'Cmd+H' : 'Ctrl+H'} (Toggle) | ESC (Select)
-              </div>
-              
-              {/* Snap All button */}
-              {image && labels.length > 0 && (
-                <button 
-                  onClick={snapAllBoundingBoxes}
-                  disabled={snapping}
-                  className={`px-4 py-2 rounded flex items-center text-sm font-medium transition-colors ${
-                    snapping 
-                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed' 
-                      : 'bg-purple-600 hover:bg-purple-700 text-white shadow-sm'
-                  }`}
-                  title="Snap all bounding boxes"
-                >
-                  {snapping ? (
-                    <>
-                      <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2"></div>
-                      Snapping...
-                    </>
-                  ) : (
-                    <>
-                      <FaDownload className="mr-2" /> Snap All
-                    </>
-                  )}
-                </button>
-              )}
-              
-              {/* Export and Import buttons */}
-              {image && (
-                <>
-                  <button 
-                    onClick={exportLabelsAsTxt}
-                    disabled={!image || !labels.length}
-                    className={`px-4 py-2 rounded flex items-center text-sm font-medium transition-colors ${
-                      !image || !labels.length 
-                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed' 
-                        : 'bg-green-600 hover:bg-green-700 text-white shadow-sm'
-                    }`}
-                    title="Export labels as TXT file"
-                  >
-                    Export TXT
-                  </button>
-                  
-                  <button 
-                    onClick={handleImportClick}
-                    disabled={!image || importing}
-                    className={`px-4 py-2 rounded flex items-center text-sm font-medium transition-colors ${
-                      !image || importing 
-                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed' 
-                        : 'bg-blue-500 hover:bg-blue-600 text-white shadow-sm'
-                    }`}
-                    title="Import labels from TXT file"
-                  >
-                    {importing ? (
-                      <>
-                        <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2"></div>
-                        Importing...
-                      </>
-                    ) : (
-                      <>
-                        <FaUpload className="mr-2" /> Import TXT
-                      </>
-                    )}
-                  </button>
-                  
-                  <input 
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={importLabelsFromTxt}
-                    accept=".txt"
-                    style={{ display: 'none' }}
-                  />
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      <ImageHeader
+        originalFilename={originalFilename}
+        message={message}
+        isMac={navigator.platform.toUpperCase().indexOf('MAC') >= 0}
+        snapping={snapping}
+        image={image}
+        labels={labels}
+        onSnapAll={snapAllBoundingBoxes}
+        onExportTxt={exportLabelsAsTxt}
+        onImportClick={handleImportClick}
+        importing={importing}
+        fileInputRef={fileInputRef}
+        onImportChange={importLabelsFromTxt}
+      />
       
       {loading ? (
         <div className="flex justify-center items-center h-64">
@@ -1560,8 +1211,26 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
             <div className="bg-white p-4 rounded shadow">
-              {renderModeButtons()}
-              {renderCraftPanel()}
+              <ModeButtons
+                mode={mode}
+                setMode={setMode}
+                setIsDrawing={setIsDrawing}
+                setShowCrosshair={setShowCrosshair}
+                showCraftPanel={showCraftPanel}
+                setShowCraftPanel={setShowCraftPanel}
+                craftStatus={craftStatus}
+              />
+              <CraftPanel
+                showCraftPanel={showCraftPanel}
+                setShowCraftPanel={setShowCraftPanel}
+                craftStatus={craftStatus}
+                craftConfig={craftConfig}
+                setCraftConfig={setCraftConfig}
+                runCraftDetection={runCraftDetection}
+                craftProcessing={craftProcessing}
+                loadCraftStatus={loadCraftStatus}
+                imagePath={imagePath}
+              />
               <div className="relative" ref={containerRef}>
                 <img 
                   src={image.src} 
@@ -1757,176 +1426,23 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             </div>
           </div>
           <div className="md:col-span-1">
-            <div className="bg-white p-4 rounded shadow">
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="font-bold">Labels ({labels.length})</h3>
-                <div className="flex space-x-1">
-                  <button
-                    onClick={showAllLabels}
-                    className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200"
-                    title="Show all labels"
-                  >
-                    <FaEye className="inline mr-1" /> All
-                  </button>
-                  <button
-                    onClick={hideAllLabels}
-                    className="text-xs px-2 py-1 bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
-                    title="Hide all labels"
-                  >
-                    <FaEyeSlash className="inline mr-1" /> All
-                  </button>
-                  {/* Delete all labels button */}
-                  {labels.length > 0 && (
-                    <button
-                      onClick={deleteAllLabels}
-                      className="text-xs px-2 py-1 bg-red-100 text-red-700 rounded hover:bg-red-200"
-                      title="Delete all labels"
-                    >
-                      <FaTrash className="inline mr-1" /> All
-                    </button>
-                  )}
-                </div>
-              </div>
-              
-              {/* Label count by source */}
-              {labels.length > 0 && (
-                <div className="mb-3 text-xs">
-                  {(() => {
-                    const sourceCount = {};
-                    labels.forEach(label => {
-                      const source = label.source || 'unknown';
-                      sourceCount[source] = (sourceCount[source] || 0) + 1;
-                    });
-                    
-                    return (
-                      <div className="flex flex-wrap gap-1">
-                        {Object.entries(sourceCount).map(([source, count]) => (
-                          <span
-                            key={source}
-                            className={`px-2 py-1 rounded-full text-xs ${
-                              source === 'craft' ? 'bg-purple-100 text-purple-800' :
-                              source === 'easyocr' ? 'bg-blue-100 text-blue-800' :
-                              source === 'manual' ? 'bg-green-100 text-green-800' :
-                              'bg-gray-100 text-gray-800'
-                            }`}
-                          >
-                            {count} {source.toUpperCase()}
-                          </span>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-              
-              {labels.length === 0 ? (
-                <p className="text-gray-500">No labels detected</p>
-              ) : (
-                <div className="space-y-2 max-h-96 overflow-y-auto" ref={labelListRef}>
-                  {labels.map((label, index) => {
-                    const isVisible = labelVisibility[index] !== false;
-                    
-                    // Get source-specific color
-                    let sourceColor = COLORS[index % COLORS.length];
-                    if (label.source === 'craft') {
-                      sourceColor = '#9F7AEA';
-                    } else if (label.source === 'easyocr') {
-                      sourceColor = '#4299E1';
-                    } else if (label.source === 'manual') {
-                      sourceColor = '#48BB78';
-                    }
-                    
-                    return (
-                      <div 
-                        key={index}
-                        className={`p-2 border rounded transition-all ${
-                          activeLabel === index ? 'border-green-500 bg-green-50' : ''
-                        } ${!isVisible ? 'opacity-50' : ''}`}
-                        onClick={() => setActiveLabel(index)}
-                      >
-                        <div className="flex justify-between items-center">
-                          <div className="flex items-center space-x-2">
-                            <div 
-                              className="w-3 h-3 rounded"
-                              style={{ backgroundColor: sourceColor }}
-                            ></div>
-                            <span className="font-medium text-sm">
-                              Label {index + 1}
-                            </span>
-                            {label.source && (
-                              <span className={`text-xs px-1 py-0.5 rounded ${
-                                label.source === 'craft' ? 'bg-purple-100 text-purple-700' :
-                                label.source === 'easyocr' ? 'bg-blue-100 text-blue-700' :
-                                label.source === 'manual' ? 'bg-green-100 text-green-700' :
-                                'bg-gray-100 text-gray-700'
-                              }`}>
-                                {label.source.toUpperCase()}
-                              </span>
-                            )}
-                            {!isVisible && (
-                              <span className="text-xs text-gray-500">(Hidden)</span>
-                            )}
-                          </div>
-                          <div className="flex space-x-1">
-                            {/* Visibility toggle button */}
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleLabelVisibility(index);
-                              }}
-                              className={`text-sm p-1 rounded ${
-                                isVisible ? 'text-green-600 hover:text-green-800' : 'text-gray-400 hover:text-gray-600'
-                              }`}
-                              title={isVisible ? 'Hide this label' : 'Show this label'}
-                            >
-                              {isVisible ? <FaEye /> : <FaEyeSlash />}
-                            </button>
-                            {/* Snap button for each label */}
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                snapBoundingBox(index);
-                              }}
-                              disabled={snapping}
-                              className={`text-sm p-1 rounded ${
-                                snapping ? 'text-gray-400 cursor-not-allowed' : 'text-purple-600 hover:text-purple-800'
-                              }`}
-                              title="Snap this bounding box"
-                            >
-                              <FaCamera />
-                            </button>
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                deleteLabel(index);
-                              }}
-                              className="text-red-500 hover:text-red-700"
-                            >
-                              <FaTrash />
-                            </button>
-                          </div>
-                        </div>
-                        <input 
-                          type="text"
-                          value={label.text}
-                          onChange={(e) => updateLabelText(index, e.target.value)}
-                          onClick={(e) => e.stopPropagation()}
-                          className="w-full mt-1 p-1 border rounded"
-                        />
-                        <div className="mt-2 text-xs text-gray-500 break-words">
-                          <details>
-                            <summary>Coordinates</summary>
-                            <div className="mt-1 p-1 bg-gray-100 rounded">
-                              {formatCoordinates(label.coordinates)}
-                            </div>
-                          </details>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <LabelsSidebar
+              labels={labels}
+              activeLabel={activeLabel}
+              setActiveLabel={setActiveLabel}
+              labelVisibility={labelVisibility}
+              toggleLabelVisibility={toggleLabelVisibility}
+              snapBoundingBox={snapBoundingBox}
+              snapping={snapping}
+              deleteLabel={deleteLabel}
+              updateLabelText={updateLabelText}
+              formatCoordinates={formatCoordinates}
+              showAllLabels={showAllLabels}
+              hideAllLabels={hideAllLabels}
+              deleteAllLabels={deleteAllLabels}
+              labelListRef={labelListRef}
+              COLORS={COLORS}
+            />
           </div>
         </div>
       ) : (
