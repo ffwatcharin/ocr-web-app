@@ -275,7 +275,7 @@ class CraftService:
         return info
     
     def load_model(self, model_path: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Load custom CRAFT model"""
+        """Load custom CRAFT model with proper module prefix handling"""
         try:
             logger.info(f"Loading CRAFT model from: {model_path}")
             logger.info(f"Target device: {self.device} ({self.device_type})")
@@ -306,6 +306,16 @@ class CraftService:
                     # Initialize proper CRAFT model
                     self.model = CRAFT(pretrained=False, freeze=False, amp=False)
                     
+                    # *** FIX: Handle module prefix in state_dict ***
+                    if any(key.startswith('module.') for key in state_dict.keys()):
+                        logger.info("Removing 'module.' prefix from state_dict keys")
+                        # Remove 'module.' prefix from all keys
+                        new_state_dict = {}
+                        for key, value in state_dict.items():
+                            new_key = key.replace('module.', '') if key.startswith('module.') else key
+                            new_state_dict[new_key] = value
+                        state_dict = new_state_dict
+                    
                     # Load the state dict
                     try:
                         self.model.load_state_dict(state_dict, strict=True)
@@ -320,6 +330,16 @@ class CraftService:
                     # Custom CRAFT model
                     logger.info("Detected custom CRAFT model architecture")
                     state_dict = checkpoint['model_state_dict']
+                    
+                    # Handle module prefix here too
+                    if any(key.startswith('module.') for key in state_dict.keys()):
+                        logger.info("Removing 'module.' prefix from state_dict keys")
+                        new_state_dict = {}
+                        for key, value in state_dict.items():
+                            new_key = key.replace('module.', '') if key.startswith('module.') else key
+                            new_state_dict[new_key] = value
+                        state_dict = new_state_dict
+                    
                     self.model_info = {
                         'epoch': checkpoint.get('epoch', 'unknown'),
                         'loss': checkpoint.get('loss', 'unknown'),
@@ -331,18 +351,48 @@ class CraftService:
                     self.model.load_state_dict(state_dict, strict=False)
                 elif 'state_dict' in checkpoint:
                     state_dict = checkpoint['state_dict']
+                    
+                    # Handle module prefix
+                    if any(key.startswith('module.') for key in state_dict.keys()):
+                        logger.info("Removing 'module.' prefix from state_dict keys")
+                        new_state_dict = {}
+                        for key, value in state_dict.items():
+                            new_key = key.replace('module.', '') if key.startswith('module.') else key
+                            new_state_dict[new_key] = value
+                        state_dict = new_state_dict
+                        
                     self.model_info = {'model_architecture': 'CRAFT'}
                     # Initialize custom CRAFT model
                     self.model = CRAFT(pretrained=False, freeze=False)
                     self.model.load_state_dict(state_dict, strict=False)
                 else:
                     state_dict = checkpoint
+                    
+                    # Handle module prefix
+                    if any(key.startswith('module.') for key in state_dict.keys()):
+                        logger.info("Removing 'module.' prefix from state_dict keys")
+                        new_state_dict = {}
+                        for key, value in state_dict.items():
+                            new_key = key.replace('module.', '') if key.startswith('module.') else key
+                            new_state_dict[new_key] = value
+                        state_dict = new_state_dict
+                        
                     self.model_info = {'model_architecture': 'CRAFT'}
                     # Initialize custom CRAFT model
                     self.model = CRAFT(pretrained=False, freeze=False)
                     self.model.load_state_dict(state_dict, strict=False)
             else:
                 state_dict = checkpoint
+                
+                # Handle module prefix
+                if any(key.startswith('module.') for key in state_dict.keys()):
+                    logger.info("Removing 'module.' prefix from state_dict keys")
+                    new_state_dict = {}
+                    for key, value in state_dict.items():
+                        new_key = key.replace('module.', '') if key.startswith('module.') else key
+                        new_state_dict[new_key] = value
+                    state_dict = new_state_dict
+                    
                 self.model_info = {'model_architecture': 'CRAFT'}
                 # Initialize custom CRAFT model
                 self.model = CRAFT(pretrained=False, freeze=False)
@@ -477,11 +527,23 @@ class CraftService:
         return resized_32, ratio, size_heatmap
     
     def _get_detection_boxes(self, textmap, linkmap, text_threshold, link_threshold, low_text):
-        """Get detection boxes using CRAFT postprocessing logic"""
+        """Get detection boxes using CRAFT postprocessing logic with debug info"""
         try:
             # Convert tensors to numpy
             text_score = textmap.cpu().numpy()[0, :, :, 0]
             link_score = linkmap.cpu().numpy()[0, :, :, 1]
+            
+            # *** ADD DEBUG INFO ***
+            logger.info(f"Text score map shape: {text_score.shape}")
+            logger.info(f"Text score range: [{text_score.min():.4f}, {text_score.max():.4f}]")
+            logger.info(f"Link score range: [{link_score.min():.4f}, {link_score.max():.4f}]")
+            logger.info(f"Thresholds - text: {text_threshold}, link: {link_threshold}, low: {low_text}")
+            
+            # Count pixels above threshold
+            text_pixels_above_threshold = (text_score > text_threshold).sum()
+            link_pixels_above_threshold = (link_score > link_threshold).sum()
+            low_text_pixels = (text_score > low_text).sum()
+            logger.info(f"Pixels above threshold - text: {text_pixels_above_threshold}, link: {link_pixels_above_threshold}, low_text: {low_text_pixels}")
             
             # Ensure both scores have the same shape
             if text_score.shape != link_score.shape:
@@ -497,15 +559,24 @@ class CraftService:
                 text_score_comb.astype(np.uint8), connectivity=4
             )
             
+            logger.info(f"Found {nLabels-1} connected components after combining scores")
+            
             detections = []
             for k in range(1, nLabels):
                 # size filtering
                 size = stats[k, cv2.CC_STAT_AREA]
+                logger.info(f"Component {k}: size={size}")
+                
                 if size < 10: 
+                    logger.info(f"Component {k} rejected: size too small ({size})")
                     continue
 
                 # thresholding
-                if np.max(text_score[labels == k]) < text_threshold: 
+                max_text_score = np.max(text_score[labels == k])
+                logger.info(f"Component {k}: max_text_score={max_text_score:.4f}, threshold={text_threshold}")
+                
+                if max_text_score < text_threshold: 
+                    logger.info(f"Component {k} rejected: max_text_score too low ({max_text_score:.4f})")
                     continue
 
                 # make segmentation map
@@ -544,6 +615,8 @@ class CraftService:
                     for point in box:
                         flat_box.extend([int(point[0] * 2), int(point[1] * 2)])  # Scale back to original heatmap size
                     
+                    logger.info(f"Component {k} ACCEPTED: confidence={confidence:.4f}, box={flat_box}")
+                    
                     detections.append({
                         "id": k,
                         "bbox": flat_box,
@@ -552,6 +625,7 @@ class CraftService:
                         "device_type": self.device_type
                     })
             
+            logger.info(f"Final detections: {len(detections)}")
             return detections
             
         except Exception as e:

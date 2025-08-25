@@ -196,6 +196,9 @@ const CraftPanel = ({
         )}
       </div>
 
+      // ในไฟล์: ocr-labeling-frontend/src/components/CraftPanel.jsx
+// ค้นหา section "CRAFT Configuration" และแทนที่ด้วย:
+
       {/* CRAFT Configuration */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-3">
         <div>
@@ -206,7 +209,7 @@ const CraftPanel = ({
             type="number"
             min="0"
             max="1"
-            step="0.1"
+            step="0.05"
             value={craftConfig.textThreshold}
             onChange={(e) => setCraftConfig(prev => ({
               ...prev,
@@ -214,6 +217,142 @@ const CraftPanel = ({
             }))}
             className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
           />
+        </div>
+        
+        <div>
+          <label className="block text-xs font-medium text-gray-700 mb-1">
+            Link Threshold
+          </label>
+          <input
+            type="number"
+            min="0"
+            max="1"
+            step="0.05"
+            value={craftConfig.linkThreshold}
+            onChange={(e) => setCraftConfig(prev => ({
+              ...prev,
+              linkThreshold: parseFloat(e.target.value)
+            }))}
+            className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
+          />
+        </div>
+        
+        <div>
+          <label className="block text-xs font-medium text-gray-700 mb-1">
+            Low Text
+          </label>
+          <input
+            type="number"
+            min="0"
+            max="1"
+            step="0.05"
+            value={craftConfig.lowText}
+            onChange={(e) => setCraftConfig(prev => ({
+              ...prev,
+              lowText: parseFloat(e.target.value)
+            }))}
+            className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
+          />
+        </div>
+        
+        <div>
+          <label className="block text-xs font-medium text-gray-700 mb-1">
+            Canvas Size
+          </label>
+          <select
+            value={craftConfig.canvasSize}
+            onChange={(e) => setCraftConfig(prev => ({
+              ...prev,
+              canvasSize: parseInt(e.target.value)
+            }))}
+            className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
+          >
+            <option value={640}>640 (Fast)</option>
+            <option value={1280}>1280 (Balanced)</option>
+            <option value={1920}>1920 (High Quality)</option>
+            <option value={2240}>2240 (Training Default)</option>
+            <option value={2560}>2560 (Ultra High)</option>
+          </select>
+        </div>
+        
+        <div>
+          <label className="block text-xs font-medium text-gray-700 mb-1">
+            Mag Ratio
+          </label>
+          <input
+            type="number"
+            min="1.0"
+            max="3.0"
+            step="0.1"
+            value={craftConfig.magRatio}
+            onChange={(e) => setCraftConfig(prev => ({
+              ...prev,
+              magRatio: parseFloat(e.target.value)
+            }))}
+            className="w-full px-2 py-1 text-sm border rounded focus:ring-1 focus:ring-purple-500"
+          />
+        </div>
+      </div>
+      
+      {/* Quick presets */}
+      <div className="mb-3 border-t pt-3">
+        <div className="text-xs font-medium text-gray-700 mb-2">Quick Presets:</div>
+        <div className="flex space-x-2 flex-wrap">
+          <button
+            onClick={() => setCraftConfig(prev => ({
+              ...prev,
+              textThreshold: 0.75,
+              linkThreshold: 0.2,
+              lowText: 0.5,
+              canvasSize: 2240,
+              magRatio: 1.75
+            }))}
+            className="px-2 py-1 text-xs bg-green-100 text-green-700 rounded hover:bg-green-200 mb-1"
+          >
+            Training Config
+          </button>
+          <button
+            onClick={() => setCraftConfig(prev => ({
+              ...prev,
+              textThreshold: 0.5,
+              linkThreshold: 0.15,
+              lowText: 0.3,
+              canvasSize: 1280,
+              magRatio: 1.5
+            }))}
+            className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200 mb-1"
+          >
+            Medium Sensitivity
+          </button>
+          <button
+            onClick={() => setCraftConfig(prev => ({
+              ...prev,
+              textThreshold: 0.3,
+              linkThreshold: 0.1,
+              lowText: 0.2,
+              canvasSize: 1280,
+              magRatio: 1.5
+            }))}
+            className="px-2 py-1 text-xs bg-yellow-100 text-yellow-700 rounded hover:bg-yellow-200 mb-1"
+          >
+            High Sensitivity
+          </button>
+          <button
+            onClick={() => setCraftConfig(prev => ({
+              ...prev,
+              textThreshold: 0.1,
+              linkThreshold: 0.05,
+              lowText: 0.1,
+              canvasSize: 1280,
+              magRatio: 1.5
+            }))}
+            className="px-2 py-1 text-xs bg-red-100 text-red-700 rounded hover:bg-red-200 mb-1"
+          >
+            Very Sensitive
+          </button>
+        </div>
+        <div className="text-xs text-gray-500 mt-2">
+          <strong>Training Config:</strong> Uses exact parameters from model training
         </div>
       </div>
 

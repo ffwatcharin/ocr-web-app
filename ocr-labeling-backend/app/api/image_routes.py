@@ -18,7 +18,7 @@ from app.utils.image_utils import load_image_from_bytes
 from app.utils.file_utils import save_labels_to_file, load_labels_from_file
 from pydantic import BaseModel, ConfigDict
 
-router = APIRouter(prefix="/images", tags=["images"])
+router = APIRouter(tags=["images"])
 legacy_router = APIRouter(tags=["legacy"])
 
 # Legacy routes without prefix for backward compatibility
@@ -112,10 +112,160 @@ def get_all_images_endpoint(db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# ===== SPECIFIC ROUTES FIRST (เรียงลำดับสำคัญ) =====
+
+@router.get("/list/all")
+def list_all_images_endpoint(db: Session = Depends(get_db)):
+    """List all images for debugging"""
+    try:
+        print("[LIST ENDPOINT] Getting all images")
+        images = get_all_images(db)
+        
+        image_list = []
+        for img in images:
+            image_list.append({
+                "id": img.id,
+                "filename": img.filename,
+                "original_filename": img.original_filename,
+                "file_path": img.file_path,
+                "file_size": img.file_size,
+                "has_file_data": bool(img.file_data),
+                "file_data_size": len(img.file_data) if img.file_data else 0,
+                "width": img.width,
+                "height": img.height,
+                "mime_type": img.mime_type,
+                "upload_date": img.upload_date.isoformat() if img.upload_date else None
+            })
+        
+        return {
+            "success": True,
+            "total_images": len(image_list),
+            "images": image_list
+        }
+        
+    except Exception as e:
+        print(f"[LIST ENDPOINT] Error: {str(e)}")
+        return {
+            "success": False,
+            "error": str(e),
+            "total_images": 0,
+            "images": []
+        }
+
+@router.get("/debug/{image_id}")
+def debug_image_endpoint(image_id: int, db: Session = Depends(get_db)):
+    """Debug endpoint to check image data"""
+    try:
+        print(f"[DEBUG ENDPOINT] Checking image ID: {image_id}")
+        db_image = get_image_by_id(db, image_id)
+        
+        if not db_image:
+            return {
+                "found": False,
+                "message": f"No image with ID {image_id} found in database",
+                "image_id": image_id
+            }
+        
+        return {
+            "found": True,
+            "id": db_image.id,
+            "filename": db_image.filename,
+            "original_filename": db_image.original_filename,
+            "file_path": db_image.file_path,
+            "file_size": db_image.file_size,
+            "width": db_image.width,
+            "height": db_image.height,
+            "mime_type": db_image.mime_type,
+            "has_file_data": bool(db_image.file_data),
+            "file_data_size": len(db_image.file_data) if db_image.file_data else 0,
+            "upload_date": db_image.upload_date.isoformat() if db_image.upload_date else None,
+            "created_at": db_image.created_at.isoformat() if db_image.created_at else None
+        }
+        
+    except Exception as e:
+        print(f"[DEBUG ENDPOINT] Error: {str(e)}")
+        return {
+            "found": False,
+            "error": str(e),
+            "message": f"Error checking image {image_id}: {str(e)}",
+            "image_id": image_id
+        }
+
+@router.get("/file/{image_id}")
+def get_image_from_database_endpoint(image_id: int, db: Session = Depends(get_db)):
+    """Get image file from database"""
+    try:
+        print(f"[FILE ENDPOINT] Getting file for image ID: {image_id}")
+        
+        image = get_image_by_id(db, image_id)
+        
+        if not image:
+            raise HTTPException(status_code=404, detail="Image not found")
+        
+        if not image.file_data:
+            raise HTTPException(status_code=404, detail="Image file data not found")
+        
+        return Response(
+            content=image.file_data,
+            media_type=image.mime_type,
+            headers={"Content-Disposition": f"inline; filename={image.original_filename}"}
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[FILE ENDPOINT] Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/{image_id}/data")
+def get_image_data_endpoint(image_id: int, db: Session = Depends(get_db)):
+    """Get image data (base64) by ID for CRAFT detection"""
+    try:
+        print(f"[DATA ENDPOINT] Getting data for image ID: {image_id}")
+        
+        db_image = get_image_by_id(db, image_id)
+        if not db_image:
+            print(f"[DATA ENDPOINT] Image with ID {image_id} not found in database")
+            raise HTTPException(status_code=404, detail=f"Image not found in database: {image_id}")
+        
+        print(f"[DATA ENDPOINT] Image found: {db_image.filename}, has_file_data: {bool(db_image.file_data)}")
+        
+        if not db_image.file_data:
+            print(f"[DATA ENDPOINT] Image {image_id} has no file_data stored")
+            raise HTTPException(status_code=404, detail=f"Image file data not found for ID: {image_id}")
+        
+        # Convert binary data to base64
+        import base64
+        base64_data = base64.b64encode(db_image.file_data).decode('utf-8')
+        
+        print(f"[DATA ENDPOINT] Successfully converted image to base64, size: {len(base64_data)} chars")
+        
+        return {
+            "success": True,
+            "mime_type": db_image.mime_type,
+            "base64_data": base64_data,
+            "filename": db_image.filename,
+            "original_filename": db_image.original_filename,
+            "image_id": image_id,
+            "file_size": db_image.file_size,
+            "dimensions": {
+                "width": db_image.width,
+                "height": db_image.height
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[DATA ENDPOINT] Error getting image data for ID {image_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ===== GENERIC ROUTES LAST =====
+
 @router.get("/{image_id}", response_model=ImageInfo)
 def get_image_by_id_endpoint(image_id: int, db: Session = Depends(get_db)):
     """Get image data by ID"""
     try:
+        print(f"[INFO ENDPOINT] Getting info for image ID: {image_id}")
         image = get_image_by_id(db, image_id)
         if not image:
             raise HTTPException(status_code=404, detail="Image not found")
@@ -134,29 +284,7 @@ def get_image_by_id_endpoint(image_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.get("/file/{image_id}")
-def get_image_from_database_endpoint(image_id: int, db: Session = Depends(get_db)):
-    """Get image file from database"""
-    try:
-        image = get_image_by_id(db, image_id)
-        
-        if not image:
-            raise HTTPException(status_code=404, detail="Image not found")
-        
-        if not image.file_data:
-            raise HTTPException(status_code=404, detail="Image file data not found")
-        
-        return Response(
-            content=image.file_data,
-            media_type=image.mime_type,
-            headers={"Content-Disposition": f"inline; filename={image.original_filename}"}
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
+        print(f"[INFO ENDPOINT] Error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/{image_id}", response_model=SuccessResponse)
@@ -297,26 +425,21 @@ def load_labels_endpoint(path: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/{image_id}/data")
-def get_image_data_endpoint(image_id: int, db: Session = Depends(get_db)):
-    """Get image data (base64) by ID for CRAFT detection"""
-    try:
-        db_image = get_image_by_id(db, image_id)
-        if not db_image or not db_image.file_data:
-            raise HTTPException(status_code=404, detail=f"Image not found in database: {image_id}")
-        
-        # Convert binary data to base64
-        import base64
-        base64_data = base64.b64encode(db_image.file_data).decode('utf-8')
-        
-        return {
-            "success": True,
-            "mime_type": db_image.mime_type,
-            "base64_data": base64_data,
-            "filename": db_image.filename,
-            "original_filename": db_image.original_filename
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) 
+# เพิ่ม endpoints เหล่านี้ใน image_routes.py หลังจาก @router.get("/") 
+
+@router.get("/test")
+def test_endpoint():
+    """Test endpoint ง่ายๆ"""
+    print("[TEST ENDPOINT] ถูกเรียก!")
+    return {"message": "Test endpoint ทำงาน", "status": "success"}
+
+@router.get("/test/{test_id}")
+def test_with_param(test_id: int):
+    """Test endpoint ที่มี parameter"""
+    print(f"[TEST PARAM ENDPOINT] ถูกเรียกด้วย ID: {test_id}")
+    return {"message": f"Test endpoint ด้วย param {test_id}", "status": "success"}
+
+@router.get("/simple")
+def simple_test():
+    """Test แบบง่ายสุด"""
+    return {"working": True}

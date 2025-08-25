@@ -41,11 +41,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [showCraftPanel, setShowCraftPanel] = useState(false);
   const [selectedCraftModel, setSelectedCraftModel] = useState(null);
   const [craftConfig, setCraftConfig] = useState({
-    textThreshold: 0.7,
-    linkThreshold: 0.4,
-    lowText: 0.4,
-    canvasSize: 1280,
-    magRatio: 1.5
+    textThreshold: 0.75,
+    linkThreshold: 0.2,
+    lowText: 0.5,
+    canvasSize: 2240,
+    magRatio: 1.75
   });
   
   const {
@@ -127,7 +127,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     }
   }
   
-  // Run CRAFT detection on current image
   async function runCraftDetection() {
     if (!imagePath) {
       setMessage({ type: 'error', text: 'No image loaded' });
@@ -138,65 +137,103 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setMessage(null);
     
     try {
+      console.log('=== CRAFT DETECTION START ===');
+      console.log('Image Path:', imagePath);
+      console.log('CRAFT Config:', craftConfig);
+      console.log('Current Labels Count:', labels.length);
+      
       const response = await runCraftDetectForLabeling(imagePath, craftConfig);
       
-      if (response.success) {
-        // Replace current labels with CRAFT detections
-        const craftLabels = response.detections.map(detection => ({
-          coordinates: detection.coordinates,
-          text: detection.text || `CRAFT_${Math.random().toString(36).substr(2, 5)}`,
-          type: 'rect',
-          source: 'craft',
-          color: randomColor()   // 👈 สุ่มครั้งเดียว
-        }));
+      console.log('=== CRAFT API RESPONSE ===');
+      console.log('Success:', response.success);
+      console.log('Status:', response.status);
+      console.log('Raw Response:', response);
+      
+      if (response.success || response.status === 'success') {
+        const detections = response.detections || [];
+        console.log('=== DETECTIONS DATA ===');
+        console.log('Detections Count:', detections.length);
+        console.log('Sample Detection:', detections[0]);
         
+        if (detections.length === 0) {
+          setMessage({ type: 'warning', text: 'CRAFT detected 0 text regions' });
+          setCraftProcessing(false);
+          return;
+        }
         
+        // Clear existing labels first
+        setLabels([]);
+        setLabelVisibility({});
+        
+        // Map CRAFT detections to labels
+        const craftLabels = detections.map((detection, index) => {
+          console.log(`Mapping Detection ${index}:`, detection);
+          
+          // Handle different coordinate formats
+          let coordinates;
+          if (detection.bbox && Array.isArray(detection.bbox)) {
+            coordinates = detection.bbox;
+          } else if (detection.coordinates) {
+            coordinates = detection.coordinates;
+          } else {
+            console.warn(`Detection ${index} missing coordinates`);
+            return null;
+          }
+          
+          const label = {
+            coordinates: coordinates,
+            text: detection.text || `CRAFT_${index + 1}`,
+            type: 'rect',
+            source: 'craft',
+            color: randomColor()
+          };
+          
+          console.log(`Created Label ${index}:`, label);
+          return label;
+        }).filter(label => label !== null);
+        
+        console.log('=== FINAL LABELS ===');
+        console.log('CRAFT Labels Count:', craftLabels.length);
+        console.log('All Labels:', craftLabels);
+        
+        // Set new labels
         setLabels(craftLabels);
         
-        // Initialize visibility state for CRAFT labels
+        // Initialize visibility
         const initialVisibility = {};
         craftLabels.forEach((_, index) => {
           initialVisibility[index] = true;
         });
         setLabelVisibility(initialVisibility);
         
+        console.log('=== STATE UPDATES ===');
+        console.log('Labels Set:', craftLabels.length);
+        console.log('Visibility Set:', initialVisibility);
+        
         const modelName = selectedCraftModel ? (selectedCraftModel.custom_name || selectedCraftModel.name) : 'CRAFT';
-        const modelPath = response.model_path || 'Unknown';
         setMessage({ 
           type: 'success', 
           text: `${modelName} detected ${craftLabels.length} text regions in ${response.processing_time?.toFixed(0)}ms` 
         });
         
-        // Log model usage for verification
-        console.log('CRAFT Detection completed with model:', {
-          modelName: response.model_name,
-          modelPath: response.model_path,
-          processingTime: response.processing_time,
-          detectionsCount: craftLabels.length
-        });
-        
         // Update CRAFT status
         await loadCraftStatus();
         
-      } else if (response.use_fallback) {
-        // Fallback to EasyOCR if CRAFT is not available
-        setMessage({ 
-          type: 'warning', 
-          text: 'CRAFT model not loaded. Using EasyOCR fallback detection.' 
-        });
-        loadImageAndLabels(); // This will use EasyOCR
       } else {
+        console.log('=== CRAFT FAILED ===');
+        console.log('Error Message:', response.message);
         setMessage({ type: 'error', text: response.message || 'CRAFT detection failed' });
       }
       
     } catch (error) {
-      console.error('CRAFT detection error:', error);
-      setMessage({ type: 'error', text: 'CRAFT detection failed. Using EasyOCR fallback.' });
-      loadImageAndLabels(); // Fallback to EasyOCR
+      console.log('=== CRAFT ERROR ===');
+      console.error('Error:', error);
+      console.error('Error Response:', error.response?.data);
+      setMessage({ type: 'error', text: 'CRAFT detection failed: ' + error.message });
     } finally {
       setCraftProcessing(false);
+      console.log('=== CRAFT DETECTION END ===');
       
-      // Clear message after 5 seconds
       setTimeout(() => {
         setMessage(null);
       }, 5000);
