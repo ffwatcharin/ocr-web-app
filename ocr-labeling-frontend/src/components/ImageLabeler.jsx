@@ -39,6 +39,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [craftStatus, setCraftStatus] = useState(null);
   const [craftProcessing, setCraftProcessing] = useState(false);
   const [showCraftPanel, setShowCraftPanel] = useState(false);
+  const [selectedCraftModel, setSelectedCraftModel] = useState(null);
   const [craftConfig, setCraftConfig] = useState({
     textThreshold: 0.7,
     linkThreshold: 0.4,
@@ -159,9 +160,19 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         });
         setLabelVisibility(initialVisibility);
         
+        const modelName = selectedCraftModel ? (selectedCraftModel.custom_name || selectedCraftModel.name) : 'CRAFT';
+        const modelPath = response.model_path || 'Unknown';
         setMessage({ 
           type: 'success', 
-          text: `CRAFT detected ${craftLabels.length} text regions in ${response.processing_time?.toFixed(0)}ms` 
+          text: `${modelName} detected ${craftLabels.length} text regions in ${response.processing_time?.toFixed(0)}ms` 
+        });
+        
+        // Log model usage for verification
+        console.log('CRAFT Detection completed with model:', {
+          modelName: response.model_name,
+          modelPath: response.model_path,
+          processingTime: response.processing_time,
+          detectionsCount: craftLabels.length
         });
         
         // Update CRAFT status
@@ -1247,6 +1258,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                 craftProcessing={craftProcessing}
                 loadCraftStatus={loadCraftStatus}
                 imagePath={imagePath}
+                onModelChange={(model) => {
+                  console.log('Model changed to:', model);
+                  setSelectedCraftModel(model);
+                }}
               />
               <div className="relative" ref={containerRef}>
                 <img 
@@ -1292,8 +1307,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                         x2={mousePosition.x}
                         y2={imageMetadata.displayHeight}
                         stroke="#FFFFFF"
-                        strokeWidth={1}
-                        opacity={0.8}
+                        strokeWidth={2}
+                        opacity={0.9}
                       />
                       {/* Horizontal line */}
                       <line
@@ -1302,16 +1317,16 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                         x2={imageMetadata.displayWidth}
                         y2={mousePosition.y}
                         stroke="#FFFFFF"
-                        strokeWidth={1}
-                        opacity={0.8}
+                        strokeWidth={2}
+                        opacity={0.9}
                       />
                       {/* Center dot */}
                       <circle
                         cx={mousePosition.x}
                         cy={mousePosition.y}
-                        r={2}
+                        r={3}
                         fill="#FFFFFF"
-                        opacity={0.8}
+                        opacity={0.9}
                       />
                     </g>
                   )}
@@ -1339,9 +1354,9 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           y={y}
                           width={width}
                           height={height}
-                          fill={`${color}22`}
+                          fill={`${color}33`}
                           stroke={activeLabel === index ? '#00FF00' : color}
-                          strokeWidth={activeLabel === index ? 2 : 1}
+                          strokeWidth={activeLabel === index ? 1.5 : 1}
                           style={{ cursor: 'move' }}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1359,10 +1374,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x} 
                               cy={y} 
-                              r={5} 
+                              r={6} 
                               fill="white" 
-                              stroke="blue" 
-                              strokeWidth={2}
+                              stroke="#1E40AF" 
+                              strokeWidth={3}
                               style={{ cursor: 'nw-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'topLeft')}
                             />
@@ -1371,10 +1386,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x + width} 
                               cy={y} 
-                              r={5} 
+                              r={6} 
                               fill="white" 
-                              stroke="blue" 
-                              strokeWidth={2}
+                              stroke="#1E40AF" 
+                              strokeWidth={3}
                               style={{ cursor: 'ne-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'topRight')}
                             />
@@ -1383,10 +1398,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x + width} 
                               cy={y + height} 
-                              r={5} 
+                              r={6} 
                               fill="white" 
-                              stroke="blue" 
-                              strokeWidth={2}
+                              stroke="#1E40AF" 
+                              strokeWidth={3}
                               style={{ cursor: 'se-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'bottomRight')}
                             />
@@ -1395,10 +1410,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x} 
                               cy={y + height} 
-                              r={5} 
+                              r={6} 
                               fill="white" 
-                              stroke="blue" 
-                              strokeWidth={2}
+                              stroke="#1E40AF" 
+                              strokeWidth={3}
                               style={{ cursor: 'sw-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'bottomLeft')}
                             />
@@ -1415,9 +1430,9 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                       y={Math.min(drawStartPoint.y, drawEndPoint.y)}
                       width={Math.abs(drawEndPoint.x - drawStartPoint.x)}
                       height={Math.abs(drawEndPoint.y - drawStartPoint.y)}
-                      fill="rgba(255, 0, 0, 0.1)"
-                      stroke="#FF0000"
-                      strokeWidth={2}
+                      fill="rgba(255, 0, 0, 0.2)"
+                      stroke="#DC2626"
+                      strokeWidth={3}
                     />
                   )}
                 </svg>
@@ -1441,6 +1456,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
               deleteAllLabels={deleteAllLabels}
               labelListRef={labelListRef}
               COLORS={COLORS}
+              craftModelInfo={selectedCraftModel}
             />
           </div>
         </div>

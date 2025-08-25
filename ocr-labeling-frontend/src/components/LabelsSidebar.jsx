@@ -15,7 +15,8 @@ const LabelsSidebar = ({
   hideAllLabels,
   deleteAllLabels,
   labelListRef,
-  COLORS
+  COLORS,
+  craftModelInfo
 }) => {
   return (
     <div className="bg-white p-4 rounded shadow">
@@ -58,20 +59,42 @@ const LabelsSidebar = ({
             });
 
             return (
-              <div className="flex flex-wrap gap-1">
-                {Object.entries(sourceCount).map(([source, count]) => (
-                  <span
-                    key={source}
-                    className={`px-2 py-1 rounded-full text-xs ${
-                      source === 'craft' ? 'bg-purple-100 text-purple-800' :
-                      source === 'easyocr' ? 'bg-blue-100 text-blue-800' :
-                      source === 'manual' ? 'bg-green-100 text-green-800' :
-                      'bg-gray-100 text-gray-800'
-                    }`}
-                  >
-                    {count} {source.toUpperCase()}
-                  </span>
-                ))}
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1">
+                  {Object.entries(sourceCount).map(([source, count]) => (
+                    <span
+                      key={source}
+                      className={`px-2 py-1 rounded-full text-xs ${
+                        source === 'craft' ? 'bg-purple-100 text-purple-800' :
+                        source === 'easyocr' ? 'bg-blue-100 text-blue-800' :
+                        source === 'manual' ? 'bg-green-100 text-green-800' :
+                        'bg-gray-100 text-gray-800'
+                      }`}
+                    >
+                      {count} {source.toUpperCase()}
+                    </span>
+                  ))}
+                </div>
+                
+                {/* CRAFT Model Info */}
+                {sourceCount.craft > 0 && craftModelInfo && (
+                  <div className="p-2 bg-purple-50 border border-purple-200 rounded text-xs">
+                    <div className="font-medium text-purple-800 mb-1">
+                      CRAFT Model Used:
+                    </div>
+                    <div className="text-purple-700">
+                      <div>Name: {craftModelInfo.name || 'Unknown'}</div>
+                      {craftModelInfo.path && (
+                        <div className="truncate" title={craftModelInfo.path}>
+                          Path: {craftModelInfo.path}
+                        </div>
+                      )}
+                      {craftModelInfo.size_mb && (
+                        <div>Size: {craftModelInfo.size_mb}MB</div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

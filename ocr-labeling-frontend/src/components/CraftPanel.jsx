@@ -1,4 +1,6 @@
-import { FaRobot, FaCog } from 'react-icons/fa';
+import { FaRobot, FaCog, FaList, FaCheck, FaUpload } from 'react-icons/fa';
+import { useState, useEffect } from 'react';
+import api from '../utils/api';
 
 const CraftPanel = ({
   showCraftPanel,
@@ -9,12 +11,71 @@ const CraftPanel = ({
   runCraftDetection,
   craftProcessing,
   loadCraftStatus,
-  imagePath
+  imagePath,
+  onModelChange
 }) => {
+  const [availableModels, setAvailableModels] = useState([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [showModelList, setShowModelList] = useState(false);
+  const [selectedModel, setSelectedModel] = useState(null);
+
+  // Load available models when component mounts
+  useEffect(() => {
+    if (showCraftPanel) {
+      loadAvailableModels();
+    }
+  }, [showCraftPanel]);
+
+  // Load available models from backend
+  const loadAvailableModels = async () => {
+    try {
+      setLoadingModels(true);
+      const response = await api.get('/craft/models');
+      if (response.data.success) {
+        setAvailableModels(response.data.models || []);
+        // Set current loaded model as selected
+        if (craftStatus?.model_path) {
+          const currentModel = response.data.models.find(m => m.path === craftStatus.model_path);
+          if (currentModel) {
+            setSelectedModel(currentModel);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Error loading models:', error);
+      setAvailableModels([]);
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  // Handle model selection
+  const handleModelSelect = async (model) => {
+    try {
+      setLoadingModels(true);
+      const response = await api.post('/craft/load-model', {
+        model_path: model.path
+      });
+      
+      if (response.data.success) {
+        setSelectedModel(model);
+        if (onModelChange) {
+          onModelChange(model);
+        }
+        // Refresh CRAFT status
+        await loadCraftStatus();
+      }
+    } catch (error) {
+      console.error('Error loading model:', error);
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
   if (!showCraftPanel) return null;
 
   return (
-    <div className="mb-4 p-4 bg-gradient-to-r from-purple-50 to-blue-50 rounded-lg border border-purple-200">
+    <div className="mb-4 p-4 bg-gradient-to-r from-purple-100 to-blue-100 rounded-lg border-2 border-purple-400 shadow-lg">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-lg font-semibold text-purple-800 flex items-center">
           <FaRobot className="mr-2" />
@@ -29,7 +90,7 @@ const CraftPanel = ({
       </div>
 
       {/* CRAFT Status */}
-      <div className="mb-3 p-3 bg-white rounded-lg border">
+      <div className="mb-3 p-3 bg-white rounded-lg border-2 border-gray-300 shadow-md">
         <div className="flex items-center justify-between">
           <div>
             <span className="text-sm font-medium">Status: </span>
@@ -46,10 +107,91 @@ const CraftPanel = ({
           </div>
         </div>
 
-        {craftStatus?.model_info && Object.keys(craftStatus.model_info).length > 0 && (
-          <div className="mt-2 text-xs text-gray-600">
-            Model: {craftStatus.model_info.model_architecture || 'CRAFT'} 
-            {craftStatus.model_info.epoch && ` (Epoch: ${craftStatus.model_info.epoch})`}
+        {craftStatus?.model_loaded && (
+          <div className="mt-2 p-2 bg-green-100 border-2 border-green-400 rounded shadow-sm">
+            <div className="text-xs text-green-800">
+              <strong>Active Model:</strong> {craftStatus.model_name || 'Unknown'}
+            </div>
+            {craftStatus.model_path && (
+              <div className="text-xs text-green-600 truncate" title={craftStatus.model_path}>
+                Path: {craftStatus.model_path}
+              </div>
+            )}
+            {craftStatus.model_info && Object.keys(craftStatus.model_info).length > 0 && (
+              <div className="text-xs text-green-600">
+                Architecture: {craftStatus.model_info.model_architecture || 'CRAFT'} 
+                {craftStatus.model_info.epoch && ` (Epoch: ${craftStatus.model_info.epoch})`}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Model Selection */}
+      <div className="mb-3">
+        <div className="flex items-center justify-between mb-2">
+          <h4 className="text-sm font-medium text-gray-700">Select Model</h4>
+          <button
+            onClick={() => setShowModelList(!showModelList)}
+            className="flex items-center text-sm text-purple-600 hover:text-purple-800"
+          >
+            <FaList className="mr-1" />
+            {showModelList ? 'Hide' : 'Show'} Models
+          </button>
+        </div>
+
+        {showModelList && (
+          <div className="bg-white rounded-lg border max-h-48 overflow-y-auto">
+            {loadingModels ? (
+              <div className="p-3 text-center text-sm text-gray-500">
+                <div className="animate-spin rounded-full h-4 w-4 border-2 border-purple-500 border-t-transparent mx-auto mb-2"></div>
+                Loading models...
+              </div>
+            ) : availableModels.length > 0 ? (
+              <div className="divide-y">
+                {availableModels.map((model, index) => (
+                  <div
+                    key={index}
+                    className={`p-3 cursor-pointer hover:bg-purple-50 transition-colors ${
+                      selectedModel?.path === model.path ? 'bg-purple-100 border-l-4 border-purple-500' : ''
+                    }`}
+                    onClick={() => handleModelSelect(model)}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-gray-900 truncate">
+                          {model.custom_name || model.name}
+                        </div>
+                        <div className="text-xs text-gray-500 truncate">
+                          {model.original_name}
+                        </div>
+                        <div className="text-xs text-gray-400">
+                          {model.size_mb ? `${model.size_mb}MB` : 'Unknown size'}
+                        </div>
+                      </div>
+                      {selectedModel?.path === model.path && (
+                        <FaCheck className="text-purple-600 ml-2" />
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-3 text-center text-sm text-gray-500">
+                No models available
+              </div>
+            )}
+          </div>
+        )}
+
+        {selectedModel && (
+          <div className="mt-2 p-2 bg-purple-50 border border-purple-200 rounded text-sm">
+            <div className="font-medium text-purple-800">
+              Current: {selectedModel.custom_name || selectedModel.name}
+            </div>
+            <div className="text-xs text-purple-600">
+              {selectedModel.original_name} • {selectedModel.size_mb ? `${selectedModel.size_mb}MB` : 'Unknown size'}
+            </div>
           </div>
         )}
       </div>
@@ -106,11 +248,43 @@ const CraftPanel = ({
         >
           <FaCog className="text-gray-600" />
         </button>
+        
+        <button
+          onClick={async () => {
+            try {
+              const response = await api.get('/craft/current-model');
+              if (response.data.success) {
+                console.log('Current model info:', response.data);
+                alert(`Current Model: ${response.data.model_info.name}\nPath: ${response.data.model_info.path}\nSize: ${response.data.model_info.size_mb}MB`);
+              } else {
+                alert('No model currently loaded');
+              }
+            } catch (error) {
+              console.error('Error getting current model:', error);
+              alert('Error getting current model info');
+            }
+          }}
+          className="px-3 py-2 bg-blue-200 hover:bg-blue-300 rounded flex items-center"
+          title="Check current model"
+        >
+          🔍
+        </button>
       </div>
 
       {!craftStatus?.model_loaded && (
         <div className="mt-3 p-2 bg-yellow-100 border border-yellow-300 rounded text-sm text-yellow-800">
-          <strong>No CRAFT model loaded.</strong> Go to the CRAFT Tester page to upload your trained model.
+          <div className="flex items-center justify-between">
+            <div>
+              <strong>No CRAFT model loaded.</strong> Go to the CRAFT Tester page to upload your trained model.
+            </div>
+            <a
+              href="/craft"
+              className="px-3 py-1 bg-yellow-600 hover:bg-yellow-700 text-white text-xs rounded flex items-center"
+            >
+              <FaUpload className="mr-1" />
+              Upload Model
+            </a>
+          </div>
         </div>
       )}
     </div>

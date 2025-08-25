@@ -15,93 +15,190 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+class VGG16BN(nn.Module):
+    """VGG16 backbone with BatchNorm for CRAFT"""
+    def __init__(self, pretrained=True, freeze=True):
+        super(VGG16BN, self).__init__()
+        
+        import torchvision.models as models
+        from packaging import version
+        import torchvision
+        
+        if version.parse(torchvision.__version__) >= version.parse('0.13'):
+            vgg_pretrained_features = models.vgg16_bn(
+                weights=models.VGG16_BN_Weights.DEFAULT if pretrained else None
+            ).features
+        else:
+            models.vgg.model_urls['vgg16_bn'] = models.vgg.model_urls['vgg16_bn'].replace('https://', 'http://')
+            vgg_pretrained_features = models.vgg16_bn(pretrained=pretrained).features
+        
+        self.slice1 = torch.nn.Sequential()
+        self.slice2 = torch.nn.Sequential()
+        self.slice3 = torch.nn.Sequential()
+        self.slice4 = torch.nn.Sequential()
+        self.slice5 = torch.nn.Sequential()
+        
+        for x in range(12):         # conv2_2
+            self.slice1.add_module(str(x), vgg_pretrained_features[x])
+        for x in range(12, 19):         # conv3_3
+            self.slice2.add_module(str(x), vgg_pretrained_features[x])
+        for x in range(19, 29):         # conv4_3
+            self.slice3.add_module(str(x), vgg_pretrained_features[x])
+        for x in range(29, 39):         # conv5_3
+            self.slice4.add_module(str(x), vgg_pretrained_features[x])
+
+        # fc6, fc7 without atrous conv
+        self.slice5 = torch.nn.Sequential(
+                nn.MaxPool2d(kernel_size=3, stride=1, padding=1),
+                nn.Conv2d(512, 1024, kernel_size=3, padding=6, dilation=6),
+                nn.Conv2d(1024, 1024, kernel_size=1)
+        )
+
+        if not pretrained:
+            self._initialize_weights(self.slice1.modules())
+            self._initialize_weights(self.slice2.modules())
+            self._initialize_weights(self.slice3.modules())
+            self._initialize_weights(self.slice4.modules())
+
+        self._initialize_weights(self.slice5.modules())
+
+        if freeze:
+            for param in self.slice1.parameters():
+                param.requires_grad = False
+
+    def _initialize_weights(self, modules):
+        for m in modules:
+            if isinstance(m, nn.Conv2d):
+                nn.init.xavier_uniform_(m.weight.data)
+                if m.bias is not None:
+                    m.bias.data.zero_()
+            elif isinstance(m, nn.BatchNorm2d):
+                m.weight.data.fill_(1)
+                m.bias.data.zero_()
+            elif isinstance(m, nn.Linear):
+                m.weight.data.normal_(0, 0.01)
+                m.bias.data.zero_()
+
+    def forward(self, X):
+        h = self.slice1(X)
+        h_relu2_2 = h
+        h = self.slice2(h)
+        h_relu3_2 = h
+        h = self.slice3(h)
+        h_relu4_3 = h
+        h = self.slice4(h)
+        h_relu5_3 = h
+        h = self.slice5(h)
+        h_fc7 = h
+        return h_fc7, h_relu5_3, h_relu4_3, h_relu3_2, h_relu2_2
+
+class DoubleConv(nn.Module):
+    def __init__(self, in_ch, mid_ch, out_ch):
+        super(DoubleConv, self).__init__()
+        self.conv = nn.Sequential(
+            nn.Conv2d(in_ch + mid_ch, mid_ch, kernel_size=1),
+            nn.BatchNorm2d(mid_ch),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(mid_ch, out_ch, kernel_size=3, padding=1),
+            nn.BatchNorm2d(out_ch),
+            nn.ReLU(inplace=True)
+        )
+
+    def forward(self, x):
+        x = self.conv(x)
+        return x
+
 class CRAFT(nn.Module):
-    """CRAFT Text Detection Network"""
-    def __init__(self, pretrained=False, freeze=False):
+    """Proper CRAFT Text Detection Network"""
+    def __init__(self, pretrained=True, freeze=False, amp=False):
         super(CRAFT, self).__init__()
         
-        # Import VGG16 backbone
-        import torchvision.models as models
-        vgg16 = models.vgg16(pretrained=pretrained)
+        self.amp = amp
         
-        # Extract features
-        self.features = vgg16.features
+        """ Base network """
+        self.basenet = VGG16BN(pretrained, freeze)
+
+        """ U network """
+        self.upconv1 = DoubleConv(1024, 512, 256)
+        self.upconv2 = DoubleConv(512, 256, 128)
+        self.upconv3 = DoubleConv(256, 128, 64)
+        self.upconv4 = DoubleConv(128, 64, 32)
+
+        num_class = 2
+        self.conv_cls = nn.Sequential(
+            nn.Conv2d(32, 32, kernel_size=3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(32, 16, kernel_size=3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(16, 16, kernel_size=1), nn.ReLU(inplace=True),
+            nn.Conv2d(16, num_class, kernel_size=1),
+        )
+
+        self._initialize_weights(self.upconv1.modules())
+        self._initialize_weights(self.upconv2.modules())
+        self._initialize_weights(self.upconv3.modules())
+        self._initialize_weights(self.upconv4.modules())
+        self._initialize_weights(self.conv_cls.modules())
         
-        # Feature pyramid network layers
-        self.conv1 = nn.Conv2d(512, 512, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(512)
-        
-        self.conv2 = nn.Conv2d(512, 256, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(256)
-        
-        self.conv3 = nn.Conv2d(256, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128)
-        
-        self.conv4 = nn.Conv2d(128, 64, kernel_size=3, padding=1)
-        self.bn4 = nn.BatchNorm2d(64)
-        
-        # Output layers
-        self.conv5 = nn.Conv2d(64, 32, kernel_size=3, padding=1)
-        self.text_conv = nn.Conv2d(32, 1, kernel_size=1)  # Text region map
-        self.link_conv = nn.Conv2d(32, 1, kernel_size=1)  # Link map
-        
-        # Initialize weights
-        self._initialize_weights()
-        
-        if freeze:
-            self._freeze_backbone()
-    
-    def _initialize_weights(self):
-        for m in self.modules():
+    def _initialize_weights(self, modules):
+        for m in modules:
             if isinstance(m, nn.Conv2d):
-                nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
+                nn.init.xavier_uniform_(m.weight.data)
                 if m.bias is not None:
-                    nn.init.constant_(m.bias, 0)
+                    m.bias.data.zero_()
             elif isinstance(m, nn.BatchNorm2d):
-                nn.init.constant_(m.weight, 1)
-                nn.init.constant_(m.bias, 0)
-    
-    def _freeze_backbone(self):
-        for param in self.features.parameters():
-            param.requires_grad = False
-    
+                m.weight.data.fill_(1)
+                m.bias.data.zero_()
+            elif isinstance(m, nn.Linear):
+                m.weight.data.normal_(0, 0.01)
+                m.bias.data.zero_()
+        
     def forward(self, x):
-        # Extract multi-scale features from VGG16
-        features = []
-        
-        for i, layer in enumerate(self.features):
-            x = layer(x)
-            # Collect features at specific layers for FPN
-            if i in [15, 22, 29]:  # After conv3_3, conv4_3, conv5_3
-                features.append(x)
-        
-        # Feature pyramid network
-        f = features[-1]  # Start from the deepest feature
-        
-        # Upsampling and concatenation
-        f = torch.nn.functional.relu(self.bn1(self.conv1(f)))
-        f = torch.nn.functional.interpolate(f, scale_factor=2, mode='bilinear', align_corners=False)
-        
-        if len(features) > 1:
-            f = torch.cat([f, features[-2]], dim=1)
-        
-        f = torch.nn.functional.relu(self.bn2(self.conv2(f)))
-        f = torch.nn.functional.interpolate(f, scale_factor=2, mode='bilinear', align_corners=False)
-        
-        if len(features) > 2:
-            f = torch.cat([f, features[-3]], dim=1)
-        
-        f = torch.nn.functional.relu(self.bn3(self.conv3(f)))
-        f = torch.nn.functional.interpolate(f, scale_factor=2, mode='bilinear', align_corners=False)
-        
-        f = torch.nn.functional.relu(self.bn4(self.conv4(f)))
-        f = torch.nn.functional.relu(self.conv5(f))
-        
-        # Generate text and link maps
-        text_map = torch.sigmoid(self.text_conv(f))
-        link_map = torch.sigmoid(self.link_conv(f))
-        
-        return text_map, link_map
+        """ Base network """
+        if self.amp:
+            with torch.cuda.amp.autocast():
+                sources = self.basenet(x)
+
+                """ U network """
+                y = torch.cat([sources[0], sources[1]], dim=1)
+                y = self.upconv1(y)
+
+                y = torch.nn.functional.interpolate(y, size=sources[2].size()[2:], mode='bilinear', align_corners=False)
+                y = torch.cat([y, sources[2]], dim=1)
+                y = self.upconv2(y)
+
+                y = torch.nn.functional.interpolate(y, size=sources[3].size()[2:], mode='bilinear', align_corners=False)
+                y = torch.cat([y, sources[3]], dim=1)
+                y = self.upconv3(y)
+
+                y = torch.nn.functional.interpolate(y, size=sources[4].size()[2:], mode='bilinear', align_corners=False)
+                y = torch.cat([y, sources[4]], dim=1)
+                feature = self.upconv4(y)
+
+                y = self.conv_cls(feature)
+
+                return y.permute(0,2,3,1), feature
+        else:
+            sources = self.basenet(x)
+
+            """ U network """
+            y = torch.cat([sources[0], sources[1]], dim=1)
+            y = self.upconv1(y)
+
+            y = torch.nn.functional.interpolate(y, size=sources[2].size()[2:], mode='bilinear', align_corners=False)
+            y = torch.cat([y, sources[2]], dim=1)
+            y = self.upconv2(y)
+
+            y = torch.nn.functional.interpolate(y, size=sources[3].size()[2:], mode='bilinear', align_corners=False)
+            y = torch.cat([y, sources[3]], dim=1)
+            y = self.upconv3(y)
+
+            y = torch.nn.functional.interpolate(y, size=sources[4].size()[2:], mode='bilinear', align_corners=False)
+            y = torch.cat([y, sources[4]], dim=1)
+            feature = self.upconv4(y)
+
+            y = self.conv_cls(feature)
+
+            return y.permute(0, 2, 3, 1), feature
 
 class CraftService:
     def __init__(self):
@@ -187,9 +284,6 @@ class CraftService:
             if not os.path.exists(model_path):
                 raise FileNotFoundError(f"Model file not found: {model_path}")
             
-            # Initialize CRAFT model
-            self.model = CRAFT(pretrained=False, freeze=False)
-            
             # Load model weights
             if self.device_type == 'cpu':
                 checkpoint = torch.load(model_path, map_location='cpu')
@@ -198,25 +292,61 @@ class CraftService:
             
             # Handle different checkpoint formats
             if isinstance(checkpoint, dict):
-                if 'model_state_dict' in checkpoint:
+                if 'craft' in checkpoint:
+                    # Standard CRAFT model from training
+                    logger.info("Detected standard CRAFT model architecture from training")
+                    state_dict = checkpoint['craft']
+                    self.model_info = {
+                        'epoch': checkpoint.get('iter', 'unknown'),
+                        'model_architecture': 'Standard CRAFT (Trained)',
+                        'checkpoint_keys': list(checkpoint.keys()),
+                        'optimizer_available': 'optimizer' in checkpoint
+                    }
+                    
+                    # Initialize proper CRAFT model
+                    self.model = CRAFT(pretrained=False, freeze=False, amp=False)
+                    
+                    # Load the state dict
+                    try:
+                        self.model.load_state_dict(state_dict, strict=True)
+                        logger.info("Standard CRAFT model loaded successfully with strict=True")
+                    except Exception as e:
+                        logger.warning(f"Strict loading failed: {e}")
+                        # Try non-strict loading
+                        self.model.load_state_dict(state_dict, strict=False)
+                        logger.info("Standard CRAFT model loaded successfully with strict=False")
+                        
+                elif 'model_state_dict' in checkpoint:
+                    # Custom CRAFT model
+                    logger.info("Detected custom CRAFT model architecture")
                     state_dict = checkpoint['model_state_dict']
-                    # Store additional model info if available
                     self.model_info = {
                         'epoch': checkpoint.get('epoch', 'unknown'),
                         'loss': checkpoint.get('loss', 'unknown'),
                         'optimizer': checkpoint.get('optimizer_state_dict') is not None,
-                        'model_architecture': 'CRAFT'
+                        'model_architecture': 'Custom CRAFT'
                     }
+                    # Initialize custom CRAFT model
+                    self.model = CRAFT(pretrained=False, freeze=False)
+                    self.model.load_state_dict(state_dict, strict=False)
                 elif 'state_dict' in checkpoint:
                     state_dict = checkpoint['state_dict']
+                    self.model_info = {'model_architecture': 'CRAFT'}
+                    # Initialize custom CRAFT model
+                    self.model = CRAFT(pretrained=False, freeze=False)
+                    self.model.load_state_dict(state_dict, strict=False)
                 else:
                     state_dict = checkpoint
+                    self.model_info = {'model_architecture': 'CRAFT'}
+                    # Initialize custom CRAFT model
+                    self.model = CRAFT(pretrained=False, freeze=False)
+                    self.model.load_state_dict(state_dict, strict=False)
             else:
                 state_dict = checkpoint
                 self.model_info = {'model_architecture': 'CRAFT'}
-            
-            # Load state dict
-            self.model.load_state_dict(state_dict, strict=False)
+                # Initialize custom CRAFT model
+                self.model = CRAFT(pretrained=False, freeze=False)
+                self.model.load_state_dict(state_dict, strict=False)
             
             # Move model to device
             self.model = self.model.to(self.device)
@@ -346,44 +476,76 @@ class CraftService:
         
         return resized_32, ratio, size_heatmap
     
-    def _postprocess_predictions(self, text_map, link_map, text_threshold, link_threshold, low_text):
-        """Postprocess CRAFT predictions to get bounding boxes"""
+    def _get_detection_boxes(self, textmap, linkmap, text_threshold, link_threshold, low_text):
+        """Get detection boxes using CRAFT postprocessing logic"""
         try:
             # Convert tensors to numpy
-            text_score = text_map.cpu().numpy()[0, 0, :, :]
-            link_score = link_map.cpu().numpy()[0, 0, :, :]
+            text_score = textmap.cpu().numpy()[0, :, :, 0]
+            link_score = linkmap.cpu().numpy()[0, :, :, 1]
+            
+            # Ensure both scores have the same shape
+            if text_score.shape != link_score.shape:
+                # Resize link_score to match text_score shape
+                link_score = cv2.resize(link_score, (text_score.shape[1], text_score.shape[0]))
             
             # Apply thresholds
-            text_score_comb = np.clip(text_score, 0, 1)
-            link_score_comb = np.clip(link_score, 0, 1)
+            ret, text_score_comb = cv2.threshold(text_score, low_text, 1, 0)
+            ret, link_score_comb = cv2.threshold(link_score, link_threshold, 1, 0)
             
-            # Get connected components
-            text_score_comb = (text_score_comb > text_threshold).astype(np.uint8)
+            text_score_comb = np.clip(text_score_comb + link_score_comb, 0, 1)
+            nLabels, labels, stats, centroids = cv2.connectedComponentsWithStats(
+                text_score_comb.astype(np.uint8), connectivity=4
+            )
             
-            # Find contours
-            contours, _ = cv2.findContours(text_score_comb, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            
-            # Convert contours to bounding boxes
             detections = []
-            for i, contour in enumerate(contours):
-                # Get bounding rectangle
-                rect = cv2.minAreaRect(contour)
-                box = cv2.boxPoints(rect)
-                box = np.int0(box)
+            for k in range(1, nLabels):
+                # size filtering
+                size = stats[k, cv2.CC_STAT_AREA]
+                if size < 10: 
+                    continue
+
+                # thresholding
+                if np.max(text_score[labels == k]) < text_threshold: 
+                    continue
+
+                # make segmentation map
+                segmap = np.zeros(text_score.shape, dtype=np.uint8)
+                segmap[labels == k] = 255
+                segmap[np.logical_and(link_score_comb == 1, text_score_comb == 0)] = 0
                 
-                # Calculate confidence as average text score in the region
-                mask = np.zeros(text_score.shape, dtype=np.uint8)
-                cv2.fillPoly(mask, [box], 1)
-                confidence = float(np.mean(text_score[mask == 1]))
+                x, y = stats[k, cv2.CC_STAT_LEFT], stats[k, cv2.CC_STAT_TOP]
+                w, h = stats[k, cv2.CC_STAT_WIDTH], stats[k, cv2.CC_STAT_HEIGHT]
                 
-                if confidence > text_threshold:
+                # make box
+                np_contours = np.roll(np.array(np.where(segmap != 0)), 1, axis=0).transpose().reshape(-1, 2)
+                if len(np_contours) > 0:
+                    rectangle = cv2.minAreaRect(np_contours)
+                    box = cv2.boxPoints(rectangle)
+                    
+                    # align diamond-shape
+                    w_box, h_box = np.linalg.norm(box[0] - box[1]), np.linalg.norm(box[1] - box[2])
+                    box_ratio = max(w_box, h_box) / (min(w_box, h_box) + 1e-5)
+                    if abs(1 - box_ratio) <= 0.1:
+                        l, r = min(np_contours[:, 0]), max(np_contours[:, 0])
+                        t, b = min(np_contours[:, 1]), max(np_contours[:, 1])
+                        box = np.array([[l, t], [r, t], [r, b], [l, b]], dtype=np.float32)
+
+                    # make clock-wise order
+                    startidx = box.sum(axis=1).argmin()
+                    box = np.roll(box, 4 - startidx, 0)
+                    
+                    # Calculate confidence as average text score in the region
+                    mask = np.zeros(text_score.shape, dtype=np.uint8)
+                    cv2.fillPoly(mask, [box.astype(np.int32)], 1)
+                    confidence = float(np.mean(text_score[mask == 1]))
+                    
                     # Convert box to flat coordinates
                     flat_box = []
                     for point in box:
                         flat_box.extend([int(point[0] * 2), int(point[1] * 2)])  # Scale back to original heatmap size
                     
                     detections.append({
-                        "id": i,
+                        "id": k,
                         "bbox": flat_box,
                         "confidence": confidence,
                         "text_region": True,
@@ -394,6 +556,7 @@ class CraftService:
             
         except Exception as e:
             logger.error(f"Error in postprocessing: {str(e)}")
+            logger.error(traceback.format_exc())
             return []
     
     def detect_text(self, image: np.ndarray, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -404,6 +567,10 @@ class CraftService:
                 "message": "Custom CRAFT model not loaded",
                 "detections": []
             }
+        
+        # Log which model is being used
+        logger.info(f"Using CRAFT model: {self.model_path}")
+        logger.info(f"Model info: {self.model_info}")
         
         try:
             start_time = time.time()
@@ -426,7 +593,7 @@ class CraftService:
                 text_map, link_map = self.model(img_tensor)
             
             # Postprocess to get detections
-            detections = self._postprocess_predictions(
+            detections = self._get_detection_boxes(
                 text_map, 
                 link_map,
                 text_threshold=config.get('text_threshold', 0.7),
@@ -452,7 +619,9 @@ class CraftService:
                 "device_type": self.device_type,
                 "image_size": [width, height],
                 "config": config,
-                "model_info": self.model_info
+                "model_info": self.model_info,
+                "model_path": self.model_path,
+                "model_name": os.path.basename(self.model_path) if self.model_path else None
             }
             
         except Exception as e:

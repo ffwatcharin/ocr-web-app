@@ -7,6 +7,7 @@ const CraftTester = () => {
   const [modelUploading, setModelUploading] = useState(false);
   const [modelError, setModelError] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [modelName, setModelName] = useState('');
 
   // State for image management
   const [selectedImages, setSelectedImages] = useState([]);
@@ -54,6 +55,17 @@ const CraftTester = () => {
       if (!modelFile.name.toLowerCase().endsWith('.pth') && !modelFile.name.toLowerCase().endsWith('.pt')) {
         throw new Error('Please upload a valid PyTorch model file (.pth or .pt)');
       }
+      
+      // Validate custom model name if provided
+      if (modelName.trim()) {
+        const nameRegex = /^[a-zA-Z0-9\s\-_]+$/;
+        if (!nameRegex.test(modelName.trim())) {
+          throw new Error('Model name can only contain letters, numbers, spaces, hyphens, and underscores');
+        }
+        if (modelName.trim().length > 50) {
+          throw new Error('Model name must be 50 characters or less');
+        }
+      }
 
       // Check file size
       const fileSizeMB = modelFile.size / (1024 * 1024);
@@ -74,6 +86,11 @@ const CraftTester = () => {
       // Create FormData for upload
       const formData = new FormData();
       formData.append('file', modelFile);
+      
+      // Add custom model name if provided
+      if (modelName.trim()) {
+        formData.append('model_name', modelName.trim());
+      }
 
       // Upload with progress tracking
       const response = await api.post('/craft/upload-model', formData, {
@@ -89,7 +106,8 @@ const CraftTester = () => {
 
       if (response.data.success) {
         setUploadedModel({
-          name: modelFile.name,
+          name: response.data.model_info.custom_name || response.data.model_info.name,
+          originalName: response.data.model_info.original_name,
           size: modelFile.size,
           size_mb: response.data.model_info.size_mb,
           uploadDate: new Date().toISOString(),
@@ -200,6 +218,7 @@ const CraftTester = () => {
       setUploadedModel(null);
       setModelError(null);
       setDetectionResults([]);
+      setModelName('');
       
       const freedSpace = response.data.removed_files?.reduce((sum, file) => sum + file.size_mb, 0) || 0;
       setMessage({ 
@@ -360,7 +379,11 @@ const CraftTester = () => {
 
     try {
       const exportData = {
-        modelInfo: uploadedModel,
+        modelInfo: {
+          ...uploadedModel,
+          displayName: uploadedModel.name,
+          originalFileName: uploadedModel.originalName
+        },
         config: modelConfig,
         results: detectionResults.map(result => ({
           imageName: result.imageName,
@@ -458,6 +481,24 @@ const CraftTester = () => {
                   <p className="text-gray-600 mb-4">Upload your CRAFT model file (.pth or .pt)</p>
                   <p className="text-sm text-gray-500 mb-4">Maximum file size: 1GB</p>
                   
+                  {/* Model Name Input */}
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Model Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={modelName}
+                      onChange={(e) => setModelName(e.target.value)}
+                      placeholder="Enter a custom name for your model"
+                      className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      disabled={modelUploading}
+                    />
+                    <p className="text-xs text-gray-500 mt-1">
+                      Leave empty to use original filename
+                    </p>
+                  </div>
+                  
                   <button
                     onClick={() => modelFileRef.current?.click()}
                     disabled={modelUploading}
@@ -518,6 +559,9 @@ const CraftTester = () => {
                     <div>
                       <h3 className="font-medium text-gray-900">{uploadedModel.name}</h3>
                       <p className="text-sm text-gray-500">{uploadedModel.type}</p>
+                      {uploadedModel.originalName && uploadedModel.originalName !== uploadedModel.name && (
+                        <p className="text-xs text-gray-400">Original: {uploadedModel.originalName}</p>
+                      )}
                     </div>
                   </div>
                   <button
@@ -972,8 +1016,9 @@ const CraftTester = () => {
                         <h5 className="text-sm font-medium mb-1">Processing Information</h5>
                         <div className="text-xs text-gray-600">
                           <div>Device: {detectionResults[activeResultIndex].deviceUsed}</div>
+                          <div>Model: {uploadedModel.name}</div>
                           {detectionResults[activeResultIndex].modelInfo && (
-                            <div>Model: {detectionResults[activeResultIndex].modelInfo.model_architecture || 'CRAFT'}</div>
+                            <div>Architecture: {detectionResults[activeResultIndex].modelInfo.model_architecture || 'CRAFT'}</div>
                           )}
                         </div>
                       </div>

@@ -295,4 +295,28 @@ def load_labels_endpoint(path: str):
         labels = load_labels_from_file(path)
         return LoadLabelsResponse(labels=labels)
     except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/{image_id}/data")
+def get_image_data_endpoint(image_id: int, db: Session = Depends(get_db)):
+    """Get image data (base64) by ID for CRAFT detection"""
+    try:
+        db_image = get_image_by_id(db, image_id)
+        if not db_image or not db_image.file_data:
+            raise HTTPException(status_code=404, detail=f"Image not found in database: {image_id}")
+        
+        # Convert binary data to base64
+        import base64
+        base64_data = base64.b64encode(db_image.file_data).decode('utf-8')
+        
+        return {
+            "success": True,
+            "mime_type": db_image.mime_type,
+            "base64_data": base64_data,
+            "filename": db_image.filename,
+            "original_filename": db_image.original_filename
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) 
