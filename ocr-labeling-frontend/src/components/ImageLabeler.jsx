@@ -96,6 +96,16 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   
   // Constants for bounding box colors
   const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
+
+  const randomColor = () => {
+    const letters = '0123456789ABCDEF';
+    let color = '#';
+    for (let i = 0; i < 6; i++) {
+      color += letters[Math.floor(Math.random() * 16)];
+    }
+    return color;
+  };
+  
   
   // Load CRAFT status on component mount
   useEffect(() => {
@@ -136,8 +146,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           coordinates: detection.coordinates,
           text: detection.text || `CRAFT_${Math.random().toString(36).substr(2, 5)}`,
           type: 'rect',
-          source: 'craft'
+          source: 'craft',
+          color: randomColor()   // 👈 สุ่มครั้งเดียว
         }));
+        
         
         setLabels(craftLabels);
         
@@ -378,8 +390,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             coordinates: detection.coordinates,
             text: detection.text,
             type: 'rect',
-            source: 'easyocr'
+            source: 'easyocr',
+            color: randomColor()
           }));
+          
           setLabels(ocrLabels);
           
           // Initialize visibility state for OCR labels
@@ -395,8 +409,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           coordinates: detection.coordinates,
           text: detection.text,
           type: 'rect',
-          source: 'easyocr'
+          source: 'easyocr',
+          color: randomColor()
         }));
+        
         setLabels(ocrLabels);
         
         // Initialize visibility state for OCR labels
@@ -813,8 +829,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             coordinates: originalCoords.map(c => Math.round(c)), 
             text,
             type: 'rect',
-            source: 'manual'
+            source: 'manual',
+            color: randomColor()
           }
+          
         ];
         setLabels(newLabels);
         
@@ -1307,19 +1325,14 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                     if (!label.coordinates || label.coordinates.length < 4 || !isLabelVisible) return null;
                     
                     const displayCoords = transformToDisplayCoords(label.coordinates);
-                    
-                    // Use different colors based on source
-                    let color = COLORS[index % COLORS.length];
-                    if (label.source === 'craft') {
-                      color = '#9F7AEA'; // Purple for CRAFT
-                    } else if (label.source === 'easyocr') {
-                      color = '#4299E1'; // Blue for EasyOCR
-                    } else if (label.source === 'manual') {
-                      color = '#48BB78'; // Green for manual
-                    }
+                             
+
+                    let color = label.color || '#FF0000';
+
                     
                     const { x, y, width, height } = getRectFromCorners(displayCoords);
-                    
+                  
+
                     return (
                       <g key={index}>
                         <rect
@@ -1329,7 +1342,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           height={height}
                           fill={`${color}22`}
                           stroke={activeLabel === index ? '#00FF00' : color}
-                          strokeWidth={activeLabel === index ? 3 : 2}
+                          strokeWidth={activeLabel === index ? 2 : 1}
                           style={{ cursor: 'move' }}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1338,20 +1351,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           }}
                           onMouseDown={(e) => handleDragStart(e, index)}
                         />
-                        
-                        {/* Label source indicator */}
-                        {label.source && (
-                          <text
-                            x={x + 2}
-                            y={y - 2}
-                            fontSize="10"
-                            fill={color}
-                            fontWeight="bold"
-                            style={{ pointerEvents: 'none' }}
-                          >
-                            {label.source.toUpperCase()}
-                          </text>
-                        )}
+                      
                         
                         {/* Resize handles (shown only for active label) */}
                         {activeLabel === index && (
