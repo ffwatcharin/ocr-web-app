@@ -7,7 +7,7 @@ import warnings
 from contextlib import asynccontextmanager
 
 from app.database import create_tables
-from app.api import image_routes, ocr_routes, file_routes, craft_routes
+from app.api import image_routes, ocr_routes, file_routes, craft_routes, thai_routes 
 
 # Filter out PyTorch MPS pin_memory warning (cosmetic only, doesn't affect functionality)
 warnings.filterwarnings('ignore', message='.*pin_memory.*MPS.*')
@@ -50,7 +50,8 @@ app.include_router(image_routes.router)
 app.include_router(image_routes.legacy_router)
 app.include_router(ocr_routes.router)
 app.include_router(file_routes.router)
-app.include_router(craft_routes.router)  # Add CRAFT routes
+app.include_router(craft_routes.router)
+app.include_router(thai_routes.router)
 
 # Root endpoint
 @app.get("/")

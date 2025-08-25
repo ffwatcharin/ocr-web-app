@@ -32,7 +32,6 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   const [importing, setImporting] = useState(false);
   const [snapping, setSnapping] = useState(false);
   const [labelVisibility, setLabelVisibility] = useState({});
-  
   // Add state to store original filename from API response
   const [originalFilename, setOriginalFilename] = useState(null);
   

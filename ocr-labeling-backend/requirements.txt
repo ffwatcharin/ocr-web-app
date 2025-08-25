@@ -37,3 +37,5 @@ psutil>=5.9.0
 scipy>=1.9.0
 scikit-image>=0.19.0
 matplotlib>=3.5.0
+
+pythainlp>=4.0.0
