@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from pythainlp.tokenize import word_tokenize
 
-router = APIRouter(prefix="/thai", tags=["thai"])
+router = APIRouter(tags=["thai"])
 
 class TokenizeRequest(BaseModel):
     text: str

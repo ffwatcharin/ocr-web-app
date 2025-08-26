@@ -21,7 +21,7 @@ fi
 
 echo "Building frontend..."
 cd ocr-labeling-frontend
-npm install
+#npm install
 npm run build
 cd ..
 
