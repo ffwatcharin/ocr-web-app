@@ -3,7 +3,6 @@ from fastapi.responses import JSONResponse
 from typing import List, Optional
 import os
 import json
-import time
 import cv2
 import numpy as np
 from pydantic import BaseModel, ConfigDict
@@ -28,183 +27,9 @@ def get_device_info():
     craft_service = get_craft_service()
     return craft_service.get_device_info()
 
-@router.get("/models")
-def get_available_models():
-    """Get list of available CRAFT models"""
-    try:
-        models_dir = "uploaded_models"
-        if not os.path.exists(models_dir):
-            return {
-                "success": True,
-                "models": [],
-                "message": "No models directory found"
-            }
-        
-        models = []
-        for filename in os.listdir(models_dir):
-            if filename.lower().endswith(('.pth', '.pt')):
-                file_path = os.path.join(models_dir, filename)
-                file_stat = os.stat(file_path)
-                
-                # Try to get model info from craft service if it's loaded
-                model_info = {}
-                craft_service = get_craft_service()
-                if craft_service.is_loaded and craft_service.model_path == file_path:
-                    model_info = craft_service.model_info
-                
-                models.append({
-                    "name": filename,
-                    "original_name": filename,
-                    "custom_name": None,  # Will be populated if we store custom names
-                    "path": file_path,
-                    "size": file_stat.st_size,
-                    "size_mb": round(file_stat.st_size / (1024 * 1024), 2),
-                    "upload_date": file_stat.st_mtime,
-                    "model_info": model_info,
-                    "is_loaded": craft_service.is_loaded and craft_service.model_path == file_path
-                })
-        
-        # Sort by upload date (newest first)
-        models.sort(key=lambda x: x["upload_date"], reverse=True)
-        
-        return {
-            "success": True,
-            "models": models,
-            "total_count": len(models)
-        }
-        
-    except Exception as e:
-        return {
-            "success": False,
-            "message": f"Error loading models: {str(e)}",
-            "models": []
-        }
 
-class ModelLoadRequest(BaseModel):
-    model_path: str
 
-@router.post("/load-model")
-def load_craft_model(request: ModelLoadRequest):
-    """Load a specific CRAFT model by path"""
-    craft_service = get_craft_service()
-    
-    try:
-        if not os.path.exists(request.model_path):
-            raise HTTPException(status_code=404, detail="Model file not found")
-        
-        # Unload current model if any
-        if craft_service.is_loaded:
-            craft_service.unload_model()
-        
-        # Load the selected model
-        config = {
-            "use_cuda": True,
-            "file_size": os.path.getsize(request.model_path)
-        }
-        
-        result = craft_service.load_model(request.model_path, config)
-        
-        if result["success"]:
-            return {
-                "success": True,
-                "message": f"Model loaded successfully: {os.path.basename(request.model_path)}",
-                "model_info": {
-                    "name": os.path.basename(request.model_path),
-                    "path": request.model_path,
-                    "device": result["device"]
-                }
-            }
-        else:
-            raise HTTPException(status_code=500, detail=result["message"])
-            
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error loading model: {str(e)}")
 
-@router.post("/upload-model")
-async def upload_craft_model(
-    file: UploadFile = File(...),
-    model_name: Optional[str] = Form(None)
-):
-    """Upload CRAFT model file with optional custom name"""
-    craft_service = get_craft_service()
-    
-    try:
-        # Validate file type
-        if not file.filename.lower().endswith(('.pth', '.pt')):
-            raise HTTPException(
-                status_code=400, 
-                detail="Invalid file type. Please upload .pth or .pt files only"
-            )
-        
-        # Create models directory if it doesn't exist
-        models_dir = "uploaded_models"
-        os.makedirs(models_dir, exist_ok=True)
-        
-        # Generate filename with custom name if provided
-        if model_name and model_name.strip():
-            # Clean the custom name and add extension
-            clean_name = "".join(c for c in model_name.strip() if c.isalnum() or c in (' ', '-', '_')).rstrip()
-            clean_name = clean_name.replace(' ', '_')
-            file_extension = os.path.splitext(file.filename)[1]
-            filename = f"{clean_name}{file_extension}"
-        else:
-            filename = file.filename
-        
-        # Save the model file
-        model_path = os.path.join(models_dir, filename)
-        
-        with open(model_path, "wb") as buffer:
-            content = await file.read()
-            buffer.write(content)
-        
-        # Load model with CRAFT implementation
-        config = {
-            "use_cuda": True,
-            "file_size": len(content)
-        }
-        
-        result = craft_service.load_model(model_path, config)
-        
-        if result["success"]:
-            return {
-                "success": True,
-                "message": "Model uploaded and loaded successfully",
-                "model_info": {
-                    "name": filename,
-                    "original_name": file.filename,
-                    "custom_name": model_name.strip() if model_name and model_name.strip() else None,
-                    "path": model_path,
-                    "size": len(content),
-                    "upload_date": time.time(),
-                    "device": result["device"]
-                },
-                "device_info": craft_service.get_device_info()
-            }
-        else:
-            # Clean up file if loading failed
-            if os.path.exists(model_path):
-                os.remove(model_path)
-            raise HTTPException(status_code=500, detail=result["message"])
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error uploading model: {str(e)}")
-
-@router.delete("/model")
-def remove_model():
-    """Remove uploaded model and free GPU memory"""
-    craft_service = get_craft_service()
-    
-    result = craft_service.unload_model()
-    
-    return {
-        "success": result["success"],
-        "message": result["message"],
-        "device_info": craft_service.get_device_info()
-    }
 
 @router.post("/detect-single")
 async def craft_single_detection(
@@ -325,45 +150,6 @@ async def craft_batch_detection(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error processing batch: {str(e)}")
 
-@router.get("/current-model")
-def get_current_model():
-    """Get information about the currently loaded CRAFT model"""
-    craft_service = get_craft_service()
-    
-    if not craft_service.is_loaded:
-        return {
-            "success": False,
-            "message": "No model currently loaded",
-            "model_loaded": False
-        }
-    
-    try:
-        model_path = craft_service.model_path
-        model_name = os.path.basename(model_path) if model_path else "Unknown"
-        
-        # Get file stats
-        file_stat = os.stat(model_path) if model_path and os.path.exists(model_path) else None
-        
-        return {
-            "success": True,
-            "model_loaded": True,
-            "model_info": {
-                "name": model_name,
-                "path": model_path,
-                "size_bytes": file_stat.st_size if file_stat else None,
-                "size_mb": round(file_stat.st_size / (1024 * 1024), 2) if file_stat else None,
-                "upload_date": file_stat.st_mtime if file_stat else None,
-                "model_details": craft_service.model_info,
-                "device": str(craft_service.device),
-                "device_type": craft_service.device_type
-            }
-        }
-    except Exception as e:
-        return {
-            "success": False,
-            "message": f"Error getting model info: {str(e)}",
-            "model_loaded": False
-        }
 
 @router.get("/status")
 def get_craft_status():

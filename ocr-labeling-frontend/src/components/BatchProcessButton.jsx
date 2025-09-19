@@ -42,19 +42,42 @@ const BatchProcessButton = ({ images, onProcessComplete }) => {
 
     try {
       const imagePaths = images.map((img) => img.path);
-      const response = await api.post('/batch-process-images', imagePaths);
+      console.log('Sending image paths to API:', imagePaths);
+      
+      // Show progress while sending request
+      setProgress(10);
+      
+      const response = await api.post('/ocr/ocr/batch-process-images', imagePaths);
+      console.log('API Response:', response.data);
+
+      // Show progress while processing response
+      setProgress(50);
 
       if (response.data && response.data.results) {
+        console.log('Processing results:', response.data.results);
+        
+        // Show progress while handling results
+        setProgress(90);
+        
         if (onProcessComplete) {
           onProcessComplete(response.data.results);
         }
+        
+        setProgress(100);
+      } else {
+        console.error('No results in response:', response.data);
+        setError('No results returned from server');
+        setProgress(0);
       }
     } catch (err) {
       console.error('Error processing images:', err);
-      setError('An error occurred while processing images');
+      console.error('Error response:', err.response?.data);
+      console.error('Error status:', err.response?.status);
+      const errorMessage = err.response?.data?.detail || err.message || 'An error occurred while processing images';
+      setError(errorMessage);
+      setProgress(0);
     } finally {
       setProcessing(false);
-      setProgress(100);
     }
   };
 
@@ -90,6 +113,35 @@ const BatchProcessButton = ({ images, onProcessComplete }) => {
           </>
         )}
       </button>
+
+      {/* Progress Bar */}
+      {processing && (
+        <div className="mt-3">
+          <div className="w-full bg-gray-200 rounded-full h-2.5">
+            <div 
+              className="bg-blue-600 h-2.5 rounded-full transition-all duration-300" 
+              style={{ width: `${progress}%` }}
+            ></div>
+          </div>
+          <p className="text-center text-sm text-gray-600 mt-1">
+            Processing images... {progress}%
+          </p>
+        </div>
+      )}
+
+      {/* Error Display */}
+      {error && (
+        <div className="mt-3 p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+          <strong>Error:</strong> {error}
+        </div>
+      )}
+
+      {/* Success Message */}
+      {progress === 100 && !error && !processing && (
+        <div className="mt-3 p-3 bg-green-100 border border-green-400 text-green-700 rounded">
+          ✅ Successfully processed {images?.length || 0} images!
+        </div>
+      )}
 
       {/* Thai Tokenizer Panel */}
       <div className="mt-6 p-3 border rounded bg-gray-50">

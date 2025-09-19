@@ -25,19 +25,27 @@ const LabelOCR = () => {
   };
 
   const handleProcessComplete = (results) => {
+    console.log('=== HANDLE PROCESS COMPLETE ===');
+    console.log('Results:', results);
+    
     // Create object that stores results for each image using image_path as key
     const processedMap = {};
     results.forEach(result => {
+      console.log('Processing result:', result);
       if (result.success) {
         processedMap[result.image_path] = result;
       }
     });
     
+    console.log('Processed Map:', processedMap);
     setProcessedResults(processedMap);
     
     // If currently viewing image has results, update the display
     if (selectedImage && processedMap[selectedImage]) {
+      console.log('Current selected image has results:', selectedImage);
       // Update display (will be handled by ImageLabeler component)
+    } else {
+      console.log('No results for selected image:', selectedImage);
     }
   };
 

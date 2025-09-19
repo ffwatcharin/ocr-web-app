@@ -48,6 +48,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     magRatio: 1.75
   });
   
+  // Reference detection states for storing original detection results
+  const [referenceDetection, setReferenceDetection] = useState(null);
+  const [showReference, setShowReference] = useState(false);
+  const [referenceLabels, setReferenceLabels] = useState([]);
+  
   const {
     mode,
     setMode,
@@ -94,16 +99,35 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setActiveLabel,
   });
   
-  // Constants for bounding box colors
-  const COLORS = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'];
+  // Constants for bounding box colors - Well-separated color palette
+  const COLORS = [
+    '#FF1744', // Bright Red
+    '#00E676', // Bright Green  
+    '#2196F3', // Bright Blue
+    '#FF9800', // Bright Orange
+    '#E91E63', // Bright Pink
+    '#9C27B0', // Bright Purple
+    '#00BCD4', // Bright Cyan
+    '#FFEB3B', // Bright Yellow
+    '#FF5722', // Deep Orange
+    '#795548', // Brown
+    '#607D8B', // Blue Grey
+    '#4CAF50'  // Green
+  ];
 
-  const randomColor = () => {
-    const letters = '0123456789ABCDEF';
-    let color = '#';
-    for (let i = 0; i < 6; i++) {
-      color += letters[Math.floor(Math.random() * 16)];
-    }
+  // Color selection state to avoid similar colors
+  const [colorIndex, setColorIndex] = useState(0);
+
+  // Function to get a distinct color using cycling approach
+  const getDistinctColor = () => {
+    const color = COLORS[colorIndex % COLORS.length];
+    setColorIndex(prev => prev + 1);
     return color;
+  };
+
+  // Function to reset color selection
+  const resetColorSelection = () => {
+    setColorIndex(0);
   };
   
   
@@ -165,6 +189,9 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         setLabels([]);
         setLabelVisibility({});
         
+        // Reset color selection for CRAFT detection
+        resetColorSelection();
+        
         // Map CRAFT detections to labels
         const craftLabels = detections.map((detection, index) => {
           console.log(`Mapping Detection ${index}:`, detection);
@@ -185,7 +212,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             text: detection.text || `CRAFT_${index + 1}`,
             type: 'rect',
             source: 'craft',
-            color: randomColor()
+            color: COLORS[index % COLORS.length]
           };
           
           console.log(`Created Label ${index}:`, label);
@@ -206,14 +233,33 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         });
         setLabelVisibility(initialVisibility);
         
+        // Store reference detection for future comparison
+        setReferenceDetection({
+          detections: detections,
+          config: craftConfig,
+          modelName: selectedCraftModel ? (selectedCraftModel.custom_name || selectedCraftModel.name) : 'CRAFT',
+          timestamp: new Date().toISOString(),
+          processingTime: response.processing_time
+        });
+        
+        // Create reference labels for overlay display
+        const refLabels = craftLabels.map((label, index) => ({
+          ...label,
+          color: '#FF6B6B', // Red color for reference
+          opacity: 0.3,
+          isReference: true
+        }));
+        setReferenceLabels(refLabels);
+        
         console.log('=== STATE UPDATES ===');
         console.log('Labels Set:', craftLabels.length);
         console.log('Visibility Set:', initialVisibility);
+        console.log('Reference Detection Stored:', referenceDetection);
         
         const modelName = selectedCraftModel ? (selectedCraftModel.custom_name || selectedCraftModel.name) : 'CRAFT';
         setMessage({ 
           type: 'success', 
-          text: `${modelName} detected ${craftLabels.length} text regions in ${response.processing_time?.toFixed(0)}ms` 
+          text: `${modelName} detected ${craftLabels.length} text regions in ${response.processing_time?.toFixed(0)}ms. Reference saved for comparison.` 
         });
         
         // Update CRAFT status
@@ -243,8 +289,15 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
   // Load image and existing labels (with CRAFT integration)
   useEffect(() => {
     if (imagePath) {
+      // Reset color selection when loading new image
+      resetColorSelection();
+      
       // If we have processed results, use those
       if (processedResult) {
+        console.log('=== PROCESSING EASYOCR RESULTS ===');
+        console.log('Processed Result:', processedResult);
+        console.log('Detections:', processedResult.detections);
+        
         setImage({
           path: processedResult.image_path,
           src: processedResult.base64_image
@@ -255,14 +308,34 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           setOriginalFilename(processedResult.original_filename);
         }
         
-        const ocrLabels = processedResult.detections.map(detection => ({
+        const ocrLabels = processedResult.detections.map((detection, index) => ({
           coordinates: detection.coordinates,
           text: detection.text,
           type: 'rect',
-          source: 'easyocr'
+          source: 'easyocr',
+          color: COLORS[index % COLORS.length]
         }));
         
+        console.log('Generated OCR Labels:', ocrLabels);
         setLabels(ocrLabels);
+        
+        // Store EasyOCR detection as reference
+        setReferenceDetection({
+          detections: processedResult.detections,
+          config: { source: 'easyocr' },
+          modelName: 'EasyOCR',
+          timestamp: new Date().toISOString(),
+          processingTime: 0
+        });
+        
+        // Create reference labels for overlay display
+        const refLabels = ocrLabels.map((label, index) => ({
+          ...label,
+          color: '#FF6B6B', // Red color for reference
+          opacity: 0.3,
+          isReference: true
+        }));
+        setReferenceLabels(refLabels);
         
         // Initialize visibility state for all labels (all visible by default)
         const initialVisibility = {};
@@ -270,6 +343,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           initialVisibility[index] = true;
         });
         setLabelVisibility(initialVisibility);
+        console.log('Label Visibility:', initialVisibility);
       } else {
         // Check if CRAFT model is available and ask user preference
         if (craftStatus?.model_loaded) {
@@ -413,15 +487,19 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         setOriginalFilename(response.original_filename);
       }
       
+      // Reset color selection for new image
+      resetColorSelection();
+      
       // Now try to load existing labels
       try {
         const labelsResponse = await loadLabelsForImage(imagePath);
         if (labelsResponse.labels && labelsResponse.labels.length > 0) {
-          // Add type property if it doesn't exist
-          const typedLabels = labelsResponse.labels.map(label => ({
+          // Add type property if it doesn't exist and assign distinct colors
+          const typedLabels = labelsResponse.labels.map((label, index) => ({
             ...label,
             type: label.type || 'rect',
-            source: label.source || 'manual'
+            source: label.source || 'manual',
+            color: label.color || COLORS[index % COLORS.length] // Use existing color or assign from palette
           }));
           setLabels(typedLabels);
           
@@ -432,35 +510,71 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
           });
           setLabelVisibility(initialVisibility);
         } else {
-          // If no existing labels, use EasyOCR detections
-          const ocrLabels = response.detections.map(detection => ({
-            coordinates: detection.coordinates,
-            text: detection.text,
-            type: 'rect',
-            source: 'easyocr',
-            color: randomColor()
-          }));
-          
-          setLabels(ocrLabels);
-          
-          // Initialize visibility state for OCR labels
-          const initialVisibility = {};
-          ocrLabels.forEach((_, index) => {
-            initialVisibility[index] = true;
-          });
-          setLabelVisibility(initialVisibility);
-        }
-      } catch (labelErr) {
-        // If loading labels fails, use EasyOCR detections
-        const ocrLabels = response.detections.map(detection => ({
+        // If no existing labels, use EasyOCR detections
+        const ocrLabels = response.detections.map((detection, index) => ({
           coordinates: detection.coordinates,
           text: detection.text,
           type: 'rect',
           source: 'easyocr',
-          color: randomColor()
+          color: COLORS[index % COLORS.length]
         }));
         
         setLabels(ocrLabels);
+        
+        // Store EasyOCR detection as reference
+        setReferenceDetection({
+          detections: response.detections,
+          config: { source: 'easyocr' },
+          modelName: 'EasyOCR',
+          timestamp: new Date().toISOString(),
+          processingTime: 0
+        });
+        
+        // Create reference labels for overlay display
+        const refLabels = ocrLabels.map((label, index) => ({
+          ...label,
+          color: '#FF6B6B', // Red color for reference
+          opacity: 0.3,
+          isReference: true
+        }));
+        setReferenceLabels(refLabels);
+        
+        // Initialize visibility state for OCR labels
+        const initialVisibility = {};
+        ocrLabels.forEach((_, index) => {
+          initialVisibility[index] = true;
+        });
+        setLabelVisibility(initialVisibility);
+        }
+      } catch (labelErr) {
+        // If loading labels fails, use EasyOCR detections
+        const ocrLabels = response.detections.map((detection, index) => ({
+          coordinates: detection.coordinates,
+          text: detection.text,
+          type: 'rect',
+          source: 'easyocr',
+          color: COLORS[index % COLORS.length]
+        }));
+        
+        setLabels(ocrLabels);
+        
+        // Store EasyOCR detection as reference
+        setReferenceDetection({
+          detections: response.detections,
+          config: { source: 'easyocr' },
+          modelName: 'EasyOCR',
+          timestamp: new Date().toISOString(),
+          processingTime: 0
+        });
+        
+        // Create reference labels for overlay display
+        const refLabels = ocrLabels.map((label, index) => ({
+          ...label,
+          color: '#FF6B6B', // Red color for reference
+          opacity: 0.3,
+          isReference: true
+        }));
+        setReferenceLabels(refLabels);
         
         // Initialize visibility state for OCR labels
         const initialVisibility = {};
@@ -877,9 +991,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             text,
             type: 'rect',
             source: 'manual',
-            color: randomColor()
+            color: getDistinctColor()
           }
-          
         ];
         setLabels(newLabels);
         
@@ -1091,6 +1204,20 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     if (visibleCount > 0) hideAllLabels(); else showAllLabels();
   }
   
+  // Toggle reference detection display
+  const toggleReferenceDisplay = () => {
+    setShowReference(!showReference);
+  };
+  
+  // Clear reference detection
+  const clearReferenceDetection = () => {
+    setReferenceDetection(null);
+    setReferenceLabels([]);
+    setShowReference(false);
+    setMessage({ type: 'info', text: 'Reference detection cleared' });
+    setTimeout(() => setMessage(null), 3000);
+  };
+  
   // Delete all labels with confirmation
   const deleteAllLabels = () => {
     if (labels.length === 0) {
@@ -1214,11 +1341,20 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
         }
         
         if (importedLabels.length > 0) {
-          setLabels(importedLabels);
+          // Reset color selection for imported labels
+          resetColorSelection();
+          
+          // Assign distinct colors to imported labels
+          const coloredLabels = importedLabels.map((label, index) => ({
+            ...label,
+            color: COLORS[index % COLORS.length]
+          }));
+          
+          setLabels(coloredLabels);
           
           // Initialize visibility state for imported labels (all visible)
           const initialVisibility = {};
-          importedLabels.forEach((_, index) => {
+          coloredLabels.forEach((_, index) => {
             initialVisibility[index] = true;
           });
           setLabelVisibility(initialVisibility);
@@ -1295,10 +1431,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                 craftProcessing={craftProcessing}
                 loadCraftStatus={loadCraftStatus}
                 imagePath={imagePath}
-                onModelChange={(model) => {
-                  console.log('Model changed to:', model);
-                  setSelectedCraftModel(model);
-                }}
+                referenceDetection={referenceDetection}
+                showReference={showReference}
+                toggleReferenceDisplay={toggleReferenceDisplay}
+                clearReferenceDetection={clearReferenceDetection}
               />
               <div className="relative" ref={containerRef}>
                 <img 
@@ -1368,6 +1504,33 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                     </g>
                   )}
                   
+                  {/* Reference labels: rectangles (shown when showReference is true) */}
+                  {showReference && referenceLabels.map((label, index) => {
+                    if (!label.coordinates || label.coordinates.length < 4) return null;
+                    
+                    const displayCoords = transformToDisplayCoords(label.coordinates);
+                    const { x, y, width, height } = getRectFromCorners(displayCoords);
+                    
+                    return (
+                      <g key={`ref-${index}`}>
+                        <rect
+                          x={x}
+                          y={y}
+                          width={width}
+                          height={height}
+                          fill={`${label.color}30`}
+                          stroke={label.color}
+                          strokeWidth={1.5}
+                          strokeDasharray="8,4"
+                          style={{ 
+                            pointerEvents: 'none',
+                            opacity: 1.0
+                          }}
+                        />
+                      </g>
+                    );
+                  })}
+                  
                   {/* Existing labels: rectangles */}
                   {labels.map((label, index) => {
                     // Check if this specific label should be visible
@@ -1391,10 +1554,14 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           y={y}
                           width={width}
                           height={height}
-                          fill={`${color}33`}
+                          fill={`${color}40`}
                           stroke={activeLabel === index ? '#00FF00' : color}
-                          strokeWidth={activeLabel === index ? 1.5 : 1}
-                          style={{ cursor: 'move' }}
+                          strokeWidth={activeLabel === index ? 2.5 : 2}
+                          strokeDasharray={activeLabel === index ? '5,3' : '0'}
+                          style={{ 
+                            cursor: 'move',
+                            filter: activeLabel === index ? 'drop-shadow(0 0 6px rgba(0,255,0,0.6))' : `drop-shadow(0 0 3px ${color}80)`
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setActiveLabel(index);
@@ -1411,10 +1578,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x} 
                               cy={y} 
-                              r={6} 
+                              r={3} 
                               fill="white" 
                               stroke="#1E40AF" 
-                              strokeWidth={3}
+                              strokeWidth={1.5}
                               style={{ cursor: 'nw-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'topLeft')}
                             />
@@ -1423,10 +1590,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x + width} 
                               cy={y} 
-                              r={6} 
+                              r={3} 
                               fill="white" 
                               stroke="#1E40AF" 
-                              strokeWidth={3}
+                              strokeWidth={1.5}
                               style={{ cursor: 'ne-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'topRight')}
                             />
@@ -1435,10 +1602,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x + width} 
                               cy={y + height} 
-                              r={6} 
+                              r={3} 
                               fill="white" 
                               stroke="#1E40AF" 
-                              strokeWidth={3}
+                              strokeWidth={1.5}
                               style={{ cursor: 'se-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'bottomRight')}
                             />
@@ -1447,10 +1614,10 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                             <circle 
                               cx={x} 
                               cy={y + height} 
-                              r={6} 
+                              r={3} 
                               fill="white" 
                               stroke="#1E40AF" 
-                              strokeWidth={3}
+                              strokeWidth={1.5}
                               style={{ cursor: 'sw-resize' }}
                               onMouseDown={(e) => handleResizeStart(e, index, 'bottomLeft')}
                             />

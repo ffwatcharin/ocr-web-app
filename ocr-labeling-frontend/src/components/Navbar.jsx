@@ -21,12 +21,6 @@ const Navbar = () => {
             >
               OCR Run
             </Link>
-            <Link 
-              to="/craft" 
-              className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
-            >
-              CRAFT Tester
-            </Link>
           </div>
         </div>
       </div>

@@ -110,11 +110,11 @@ const LabelsSidebar = ({
 
             let sourceColor = COLORS[index % COLORS.length];
             if (label.source === 'craft') {
-              sourceColor = '#9F7AEA';
+              sourceColor = '#9C27B0'; // Bright Purple
             } else if (label.source === 'easyocr') {
-              sourceColor = '#4299E1';
+              sourceColor = '#2196F3'; // Bright Blue
             } else if (label.source === 'manual') {
-              sourceColor = '#48BB78';
+              sourceColor = '#00E676'; // Bright Green
             }
 
             return (
@@ -128,8 +128,11 @@ const LabelsSidebar = ({
                 <div className="flex justify-between items-center">
                   <div className="flex items-center space-x-2">
                     <div 
-                      className="w-3 h-3 rounded"
-                      style={{ backgroundColor: sourceColor }}
+                      className="w-4 h-4 rounded-full border-2 border-white shadow-md"
+                      style={{ 
+                        backgroundColor: sourceColor,
+                        boxShadow: `0 0 8px ${sourceColor}60, 0 0 16px ${sourceColor}30`
+                      }}
                     ></div>
                     <span className="font-medium text-sm">
                       Label {index + 1}
