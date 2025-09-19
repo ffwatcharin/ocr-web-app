@@ -31,18 +31,7 @@ from app.api.image_routes import router as image_router, legacy_router as image_
 from app.api.ocr_routes import router as ocr_router
 from app.api.thai_routes import router as thai_router
 
-# Debug: Print router information
-print("🔍 Registering routers...")
-print(f"📁 Image router has {len(image_router.routes)} routes")
-print(f"🏷️  Legacy router has {len(image_legacy_router.routes)} routes")
-
-# Print specific routes for debugging
-print("\n📋 Image router paths:")
-for i, route in enumerate(image_router.routes):
-    if hasattr(route, 'path') and hasattr(route, 'methods'):
-        print(f"  {i+1}. {list(route.methods)} {route.path}")
-
-# Include routers with debug
+# Include routers
 app.include_router(craft_router, prefix="/craft", tags=["craft"])
 app.include_router(file_router, prefix="/files", tags=["files"])
 app.include_router(image_router, prefix="/images", tags=["images"])
@@ -52,21 +41,6 @@ app.include_router(thai_router, prefix="/thai", tags=["thai"])
 # Include legacy router for backward compatibility
 app.include_router(image_legacy_router, tags=["legacy"])
 
-print("✅ All routers registered successfully!")
-
-# Debug endpoint to list all routes
-@app.get("/debug/routes")
-def list_all_routes():
-    """List all available routes for debugging"""
-    routes = []
-    for route in app.routes:
-        if hasattr(route, 'methods') and hasattr(route, 'path'):
-            routes.append({
-                "path": route.path,
-                "methods": list(route.methods),
-                "name": route.name if hasattr(route, 'name') else None
-            })
-    return {"total_routes": len(routes), "routes": routes}
 
 @app.get("/")
 async def root():
@@ -79,7 +53,6 @@ async def health_check():
     return {"status": "healthy"}
 
 if __name__ == "__main__":
-    print("🚀 Starting OCR Labeling Backend...")
     uvicorn.run(
         "main:app",
         host="0.0.0.0",

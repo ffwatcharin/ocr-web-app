@@ -527,23 +527,11 @@ class CraftService:
         return resized_32, ratio, size_heatmap
     
     def _get_detection_boxes(self, textmap, linkmap, text_threshold, link_threshold, low_text):
-        """Get detection boxes using CRAFT postprocessing logic with debug info"""
+        """Get detection boxes using CRAFT postprocessing logic"""
         try:
             # Convert tensors to numpy
             text_score = textmap.cpu().numpy()[0, :, :, 0]
             link_score = linkmap.cpu().numpy()[0, :, :, 1]
-            
-            # *** ADD DEBUG INFO ***
-            logger.info(f"Text score map shape: {text_score.shape}")
-            logger.info(f"Text score range: [{text_score.min():.4f}, {text_score.max():.4f}]")
-            logger.info(f"Link score range: [{link_score.min():.4f}, {link_score.max():.4f}]")
-            logger.info(f"Thresholds - text: {text_threshold}, link: {link_threshold}, low: {low_text}")
-            
-            # Count pixels above threshold
-            text_pixels_above_threshold = (text_score > text_threshold).sum()
-            link_pixels_above_threshold = (link_score > link_threshold).sum()
-            low_text_pixels = (text_score > low_text).sum()
-            logger.info(f"Pixels above threshold - text: {text_pixels_above_threshold}, link: {link_pixels_above_threshold}, low_text: {low_text_pixels}")
             
             # Ensure both scores have the same shape
             if text_score.shape != link_score.shape:
@@ -559,24 +547,18 @@ class CraftService:
                 text_score_comb.astype(np.uint8), connectivity=4
             )
             
-            logger.info(f"Found {nLabels-1} connected components after combining scores")
-            
             detections = []
             for k in range(1, nLabels):
                 # size filtering
                 size = stats[k, cv2.CC_STAT_AREA]
-                logger.info(f"Component {k}: size={size}")
                 
                 if size < 10: 
-                    logger.info(f"Component {k} rejected: size too small ({size})")
                     continue
 
                 # thresholding
                 max_text_score = np.max(text_score[labels == k])
-                logger.info(f"Component {k}: max_text_score={max_text_score:.4f}, threshold={text_threshold}")
                 
                 if max_text_score < text_threshold: 
-                    logger.info(f"Component {k} rejected: max_text_score too low ({max_text_score:.4f})")
                     continue
 
                 # make segmentation map
@@ -615,8 +597,6 @@ class CraftService:
                     for point in box:
                         flat_box.extend([int(point[0] * 2), int(point[1] * 2)])  # Scale back to original heatmap size
                     
-                    logger.info(f"Component {k} ACCEPTED: confidence={confidence:.4f}, box={flat_box}")
-                    
                     detections.append({
                         "id": k,
                         "bbox": flat_box,
@@ -625,12 +605,10 @@ class CraftService:
                         "device_type": self.device_type
                     })
             
-            logger.info(f"Final detections: {len(detections)}")
             return detections
             
         except Exception as e:
             logger.error(f"Error in postprocessing: {str(e)}")
-            logger.error(traceback.format_exc())
             return []
     
     def detect_text(self, image: np.ndarray, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -642,15 +620,10 @@ class CraftService:
                 "detections": []
             }
         
-        # Log which model is being used
-        logger.info(f"Using CRAFT model: {self.model_path}")
-        logger.info(f"Model info: {self.model_info}")
-        
         try:
             start_time = time.time()
             
             height, width = image.shape[:2]
-            logger.info(f"Processing image: {width}x{height} on {self.device_type}")
             
             # Preprocess image
             img_tensor, target_ratio, size_heatmap = self._preprocess_image(
@@ -683,7 +656,6 @@ class CraftService:
                     bbox[i + 1] = int(bbox[i + 1] / target_ratio)  # y coordinate
             
             processing_time = (time.time() - start_time) * 1000
-            logger.info(f"CRAFT detection found {len(detections)} text regions in {processing_time:.2f}ms")
             
             return {
                 "success": True,
@@ -721,13 +693,11 @@ class CraftService:
         total_start = time.time()
         
         for i, image in enumerate(images):
-            logger.info(f"Processing image {i+1}/{len(images)} with custom CRAFT")
             result = self.detect_text(image, config)
             result["batch_index"] = i
             results.append(result)
         
         total_time = (time.time() - total_start) * 1000
-        logger.info(f"Batch processing completed in {total_time:.2f}ms")
         
         return results
 

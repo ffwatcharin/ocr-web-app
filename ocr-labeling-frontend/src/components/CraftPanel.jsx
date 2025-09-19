@@ -59,13 +59,6 @@ const CraftPanel = ({
               {showReference ? <FaEyeSlash className="mr-1" /> : <FaEye className="mr-1" />}
               {showReference ? 'Hide Reference' : 'Show Reference'}
             </button>
-            <button
-              onClick={clearReferenceDetection}
-              className="px-3 py-1 text-xs bg-red-100 text-red-700 rounded hover:bg-red-200 flex items-center"
-            >
-              <FaTrash className="mr-1" />
-              Clear Reference
-            </button>
           </div>
         </div>
       ) : (
@@ -92,13 +85,6 @@ const CraftPanel = ({
             >
               {showReference ? <FaEyeSlash className="mr-1" /> : <FaEye className="mr-1" />}
               {showReference ? 'Hide Reference' : 'Show Reference'}
-            </button>
-            <button
-              onClick={clearReferenceDetection}
-              className="px-3 py-1 text-xs bg-red-100 text-red-700 rounded hover:bg-red-200 flex items-center"
-            >
-              <FaTrash className="mr-1" />
-              Clear Reference
             </button>
           </div>
         </div>

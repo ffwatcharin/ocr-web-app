@@ -91,7 +91,6 @@ def get_image_endpoint(path: str, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Error serving image {path}: {str(e)}")
         raise HTTPException(status_code=404, detail="Image not found")
 
 @router.post("/upload-ground-truth", response_model=GroundTruthUploadResponse)

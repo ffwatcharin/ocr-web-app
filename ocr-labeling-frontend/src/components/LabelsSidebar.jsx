@@ -1,4 +1,5 @@
-import { FaEye, FaEyeSlash, FaTrash, FaCamera } from 'react-icons/fa';
+import { FaEye, FaEyeSlash, FaTrash, FaCamera, FaArrowUp } from 'react-icons/fa';
+import OverlapPanel from './OverlapPanel';
 
 const LabelsSidebar = ({
   labels,
@@ -18,11 +19,42 @@ const LabelsSidebar = ({
   COLORS,
   craftModelInfo
 }) => {
+  const scrollToActiveLabel = () => {
+    if (activeLabel !== null && labelListRef.current) {
+      const labelElement = labelListRef.current.children[activeLabel];
+      if (labelElement) {
+        labelElement.scrollIntoView({ 
+          behavior: 'smooth', 
+          block: 'center' 
+        });
+      }
+    }
+  };
   return (
-    <div className="bg-white p-4 rounded shadow">
-      <div className="flex justify-between items-center mb-3">
-        <h3 className="font-bold">Labels ({labels.length})</h3>
+    <div className="space-y-4">
+      {/* Overlap Detection Panel */}
+      <OverlapPanel
+        labels={labels}
+        labelVisibility={labelVisibility}
+        setActiveLabel={setActiveLabel}
+        toggleLabelVisibility={toggleLabelVisibility}
+        threshold={0}
+      />
+      
+      {/* Labels Panel */}
+      <div className="bg-white p-4 rounded shadow">
+        <div className="flex justify-between items-center mb-3">
+          <h3 className="font-bold">Labels ({labels.length})</h3>
         <div className="flex space-x-1">
+          {activeLabel !== null && (
+            <button
+              onClick={scrollToActiveLabel}
+              className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded hover:bg-blue-200"
+              title="Scroll to active label"
+            >
+              <FaArrowUp className="inline mr-1" /> Go to Active
+            </button>
+          )}
           <button
             onClick={showAllLabels}
             className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200"
@@ -208,6 +240,7 @@ const LabelsSidebar = ({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 };
