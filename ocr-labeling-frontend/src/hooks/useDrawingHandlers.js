@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { transformToDisplayCoords as transformToDisplayCoordsUtil, transformToOriginalCoords as transformToOriginalCoordsUtil } from '../utils/labeling';
 
-export const useDrawingHandlers = (imageMetadata, labels, setLabels, activeLabel, setActiveLabel, onAddLabel, scrollToLabel, imageRef) => {
+export const useDrawingHandlers = (imageMetadata, labels, setLabels, activeLabel, setActiveLabelWithZIndex, onAddLabel, scrollToLabel, imageRef) => {
   const [resizing, setResizing] = useState(false);
   const [resizePoint, setResizePoint] = useState(null);
   const [dragging, setDragging] = useState(false);
@@ -67,7 +67,7 @@ export const useDrawingHandlers = (imageMetadata, labels, setLabels, activeLabel
 
   const handleResizeStart = (e, labelIndex, cornerType) => {
     e.stopPropagation();
-    setActiveLabel(labelIndex);
+    setActiveLabelWithZIndex(labelIndex);
     setResizing(true);
     setResizePoint(cornerType);
     scrollToLabel(labelIndex);
@@ -134,7 +134,7 @@ export const useDrawingHandlers = (imageMetadata, labels, setLabels, activeLabel
 
   const handleDragStart = (e, labelIndex) => {
     e.stopPropagation();
-    setActiveLabel(labelIndex);
+    setActiveLabelWithZIndex(labelIndex);
     setDragging(true);
     setDragStart(getMousePosition(e));
     scrollToLabel(labelIndex);
@@ -210,7 +210,7 @@ export const useDrawingHandlers = (imageMetadata, labels, setLabels, activeLabel
 
   const handleSvgBackgroundClick = (e, svgRef) => {
     if (e.target === svgRef.current) {
-      setActiveLabel(null);
+      setActiveLabelWithZIndex(null);
     }
   };
 

@@ -10,7 +10,7 @@ const useLabelerHotkeys = ({
   setShowCrosshair,
   toggleAllLabels,
   runCraftDetection,
-  setActiveLabel,
+  setActiveLabelWithZIndex,
 }) => {
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -49,7 +49,7 @@ const useLabelerHotkeys = ({
         e.stopPropagation();
         setMode('select');
         setIsDrawing(false);
-        setActiveLabel(null);
+        setActiveLabelWithZIndex(null);
         return;
       }
     };
@@ -58,7 +58,7 @@ const useLabelerHotkeys = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [labels.length, labelVisibility, craftStatus, craftProcessing, setMode, setIsDrawing, setShowCrosshair, toggleAllLabels, runCraftDetection, setActiveLabel]);
+  }, [labels.length, labelVisibility, craftStatus, craftProcessing, setMode, setIsDrawing, setShowCrosshair, toggleAllLabels, runCraftDetection, setActiveLabelWithZIndex]);
 };
 
 export default useLabelerHotkeys;

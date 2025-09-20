@@ -4,6 +4,7 @@ export const useLabelManagement = () => {
   const [labels, setLabels] = useState([]);
   const [activeLabel, setActiveLabel] = useState(null);
   const [labelVisibility, setLabelVisibility] = useState({});
+  const [zIndexCounter, setZIndexCounter] = useState(0);
 
   // Color palette for distinct label colors
   const COLORS = [
@@ -24,8 +25,14 @@ export const useLabelManagement = () => {
   };
 
   const addLabel = (label) => {
-    const newLabels = [...labels, { ...label, color: getDistinctColor() }];
+    const newLabel = { 
+      ...label, 
+      color: getDistinctColor(),
+      zIndex: zIndexCounter + 1
+    };
+    const newLabels = [...labels, newLabel];
     setLabels(newLabels);
+    setZIndexCounter(prev => prev + 1);
     
     setLabelVisibility(prev => ({
       ...prev,
@@ -94,16 +101,36 @@ export const useLabelManagement = () => {
     if (visibleCount > 0) hideAllLabels(); else showAllLabels();
   };
 
+  const bringToFront = (index) => {
+    const updatedLabels = [...labels];
+    const maxZIndex = Math.max(...labels.map(label => label.zIndex || 0));
+    updatedLabels[index] = {
+      ...updatedLabels[index],
+      zIndex: maxZIndex + 1
+    };
+    setLabels(updatedLabels);
+    setZIndexCounter(maxZIndex + 1);
+  };
+
+  const setActiveLabelWithZIndex = (index) => {
+    setActiveLabel(index);
+    if (index !== null) {
+      bringToFront(index);
+    }
+  };
+
   const initializeLabels = (detections, source = 'easyocr') => {
     const typedLabels = detections.map((detection, index) => ({
       coordinates: detection.coordinates,
       text: detection.text || `Label_${index + 1}`,
       type: 'rect',
       source,
-      color: COLORS[index % COLORS.length]
+      color: COLORS[index % COLORS.length],
+      zIndex: index + 1
     }));
     
     setLabels(typedLabels);
+    setZIndexCounter(typedLabels.length);
     
     const initialVisibility = {};
     typedLabels.forEach((_, index) => {
@@ -119,6 +146,7 @@ export const useLabelManagement = () => {
     setLabels,
     activeLabel,
     setActiveLabel,
+    setActiveLabelWithZIndex,
     labelVisibility,
     setLabelVisibility,
     COLORS,
@@ -132,6 +160,7 @@ export const useLabelManagement = () => {
     showAllLabels,
     hideAllLabels,
     toggleAllLabels,
-    initializeLabels
+    initializeLabels,
+    bringToFront
   };
 };

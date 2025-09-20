@@ -4,7 +4,7 @@ import OverlapPanel from './OverlapPanel';
 const LabelsSidebar = ({
   labels,
   activeLabel,
-  setActiveLabel,
+  setActiveLabel: setActiveLabelWithZIndex,
   labelVisibility,
   toggleLabelVisibility,
   snapBoundingBox,
@@ -36,7 +36,7 @@ const LabelsSidebar = ({
       <OverlapPanel
         labels={labels}
         labelVisibility={labelVisibility}
-        setActiveLabel={setActiveLabel}
+        setActiveLabel={setActiveLabelWithZIndex}
         toggleLabelVisibility={toggleLabelVisibility}
         threshold={0}
       />
@@ -155,7 +155,7 @@ const LabelsSidebar = ({
                 className={`p-2 border rounded transition-all ${
                   activeLabel === index ? 'border-green-500 bg-green-50' : ''
                 } ${!isVisible ? 'opacity-50' : ''}`}
-                onClick={() => setActiveLabel(index)}
+                onClick={() => setActiveLabelWithZIndex(index)}
               >
                 <div className="flex justify-between items-center">
                   <div className="flex items-center space-x-2">

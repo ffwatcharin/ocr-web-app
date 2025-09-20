@@ -42,6 +42,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     setLabels,
     activeLabel,
     setActiveLabel,
+    setActiveLabelWithZIndex,
     labelVisibility,
     setLabelVisibility,
     COLORS,
@@ -55,7 +56,8 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     showAllLabels,
     hideAllLabels,
     toggleAllLabels,
-    initializeLabels
+    initializeLabels,
+    bringToFront
   } = useLabelManagement();
   
   const {
@@ -134,7 +136,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
     handleDrag,
     finishRectangleDrawing,
     handleSvgBackgroundClick
-  } = useDrawingHandlers(imageMetadata, labels, setLabels, activeLabel, setActiveLabel, addLabel, (labelIndex) => {
+  } = useDrawingHandlers(imageMetadata, labels, setLabels, activeLabel, setActiveLabelWithZIndex, addLabel, (labelIndex) => {
     // Disabled auto-scroll - user will scroll manually
   }, imageRef);
   
@@ -159,7 +161,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
       initializeLabels(craftLabels);
       createReferenceLabels(craftLabels);
     }, setMessage),
-    setActiveLabel,
+    setActiveLabelWithZIndex,
   });
   
   // Main image and label loading logic
@@ -487,8 +489,11 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                     );
                   })}
                   
-                  {/* Existing labels: rectangles */}
-                  {labels.map((label, index) => {
+                  {/* Existing labels: rectangles - sorted by z-index */}
+                  {labels
+                    .map((label, index) => ({ label, index }))
+                    .sort((a, b) => (a.label.zIndex || 0) - (b.label.zIndex || 0))
+                    .map(({ label, index }) => {
                     // Check if this specific label should be visible
                     const isLabelVisible = labelVisibility[index] !== false; // Default to true if not set
                     const hasOverlap = labelsWithOverlaps.includes(index);
@@ -518,7 +523,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                           }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setActiveLabel(index);
+                            setActiveLabelWithZIndex(index);
                             // Disabled auto-scroll - user will scroll manually
                           }}
                           onMouseDown={(e) => handleDragStart(e, index)}
@@ -601,7 +606,7 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
             <LabelsSidebar
               labels={labels}
               activeLabel={activeLabel}
-              setActiveLabel={setActiveLabel}
+              setActiveLabel={setActiveLabelWithZIndex}
               labelVisibility={labelVisibility}
               toggleLabelVisibility={toggleLabelVisibility}
               snapBoundingBox={handleSnapBoundingBox}

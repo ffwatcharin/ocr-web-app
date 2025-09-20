@@ -5,7 +5,7 @@ import { findOverlappingLabels, getLabelsWithOverlaps } from '../utils/labeling'
 const OverlapPanel = ({ 
   labels, 
   labelVisibility, 
-  setActiveLabel, 
+  setActiveLabel: setActiveLabelWithZIndex, 
   toggleLabelVisibility,
   threshold = 0 
 }) => {
@@ -28,11 +28,11 @@ const OverlapPanel = ({
 
   const handleOverlapClick = (overlap) => {
     // Focus on the first overlapping label
-    setActiveLabel(overlap.label1Index);
+    setActiveLabelWithZIndex(overlap.label1Index);
   };
 
   const handleLabelClick = (labelIndex) => {
-    setActiveLabel(labelIndex);
+    setActiveLabelWithZIndex(labelIndex);
   };
 
   const toggleOverlapVisibility = (labelIndex) => {
