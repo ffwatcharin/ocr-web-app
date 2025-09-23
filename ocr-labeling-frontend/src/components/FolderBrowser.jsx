@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FaUpload, FaImage, FaCheck, FaTrash } from 'react-icons/fa';
 import api from '../utils/api';
 
-const FolderBrowser = ({ onPathChange, onImageSelect, onImagesUpload }) => {
+const FolderBrowser = ({ onPathChange, onImageSelect, onImagesUpload, selectedImage }) => {
   const [uploadedImages, setUploadedImages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -169,19 +169,25 @@ const FolderBrowser = ({ onPathChange, onImageSelect, onImagesUpload }) => {
             {uploadedImages.map((image, index) => (
               <div 
                 key={index} 
-                className="flex items-center justify-between p-2 hover:bg-gray-50 border-b last:border-b-0 cursor-pointer"
+                className={`flex items-center justify-between p-2 border-b last:border-b-0 cursor-pointer transition-all duration-200 ${
+                  selectedImage === image.path 
+                    ? 'bg-blue-100 border-blue-300 shadow-md ring-2 ring-blue-400 ring-opacity-50' 
+                    : 'hover:bg-gray-50'
+                }`}
                 onClick={() => selectImage(image.path)}
               >
-                <div className="flex items-center">
-                  <FaImage className="text-blue-500 mr-2" />
-                  <span className="text-sm truncate">{image.name}</span>
+                <div className="flex items-center min-w-0 flex-1">
+                  <FaImage className="text-blue-500 mr-2 flex-shrink-0" />
+                  <span className="text-xs text-gray-500 mr-2 font-medium flex-shrink-0">#{index + 1}</span>
+                  <span className="text-sm break-words min-w-0">{image.name}</span>
                 </div>
                 <button 
-                  className="text-red-500 hover:text-red-700"
+                  className="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors"
                   onClick={(e) => {
                     e.stopPropagation();
                     removeImage(index);
                   }}
+                  title="ลบรูปภาพ"
                 >
                   <FaTrash size={14} />
                 </button>

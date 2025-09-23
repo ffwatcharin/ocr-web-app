@@ -437,9 +437,9 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                         y1={0}
                         x2={mousePosition.x}
                         y2={imageMetadata.displayHeight}
-                        stroke="#FFFFFF"
-                        strokeWidth={2}
-                        opacity={0.9}
+                        stroke="#FF4444"
+                        strokeWidth={1}
+                        opacity={1}
                       />
                       {/* Horizontal line */}
                       <line
@@ -447,17 +447,17 @@ const ImageLabeler = ({ imagePath, processedResult }) => {
                         y1={mousePosition.y}
                         x2={imageMetadata.displayWidth}
                         y2={mousePosition.y}
-                        stroke="#FFFFFF"
-                        strokeWidth={2}
-                        opacity={0.9}
+                        stroke="#FF4444"
+                        strokeWidth={1}
+                        opacity={1}
                       />
                       {/* Center dot */}
                       <circle
                         cx={mousePosition.x}
                         cy={mousePosition.y}
                         r={3}
-                        fill="#FFFFFF"
-                        opacity={0.9}
+                        fill="#FF4444"
+                        opacity={1}
                       />
                     </g>
                   )}

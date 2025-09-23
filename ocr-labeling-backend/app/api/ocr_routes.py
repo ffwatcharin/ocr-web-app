@@ -132,13 +132,22 @@ async def ocr_process_endpoint(
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/batch-process", response_model=BatchProcessResponse)
-async def batch_process_images_endpoint(image_paths: List[str]):
-    """Process multiple images with EasyOCR"""
+async def batch_process_images_endpoint(image_paths: List[str], db: Session = Depends(get_db)):
+    """Process multiple images with EasyOCR with caching support"""
+    import time
+    from app.services.database_service import (
+        get_image_id_by_path, get_ocr_result_by_image_and_model, 
+        save_ocr_result_to_db_enhanced
+    )
+    
     try:
         results = []
         
         for image_path in image_paths:
-            if not os.path.exists(image_path):
+            start_time = time.time()
+            
+            # Check if image exists (for file paths)
+            if not image_path.startswith("database://") and not os.path.exists(image_path):
                 results.append({
                     "image_path": image_path,
                     "error": f"Image not found: {image_path}",
@@ -147,36 +156,122 @@ async def batch_process_images_endpoint(image_paths: List[str]):
                 continue
             
             try:
-                image = cv2.imread(image_path)
-                if image is None:
-                    results.append({
-                        "image_path": image_path,
-                        "error": f"Could not read image: {image_path}",
-                        "success": False
-                    })
-                    continue
+                # Get image ID for caching
+                image_id = get_image_id_by_path(db, image_path)
                 
-                try:
-                    detections = process_image_with_easyocr(image)
+                # Check for cached result first
+                cached_result = None
+                if image_id:
+                    cached_result = get_ocr_result_by_image_and_model(db, image_id, "easyocr")
+                
+                if cached_result:
+                    # Use cached result
+                    print(f"Using cached result for: {image_path}")
+                    
+                    # Load image for base64 encoding
+                    if image_path.startswith("database://"):
+                        from app.services.database_service import get_image_by_id
+                        db_image = get_image_by_id(db, image_id)
+                        if db_image and db_image.file_data:
+                            image = load_image_from_bytes(db_image.file_data)
+                        else:
+                            image = None
+                    else:
+                        image = cv2.imread(image_path)
                     
                     base64_image = None
-                    if len(results) < 5:
+                    if image is not None and len(results) < 5:
                         base64_image = get_base64_image(image)
+                    
+                    # Parse cached detections
+                    import json
+                    bounding_boxes = json.loads(cached_result.bounding_boxes) if cached_result.bounding_boxes else []
+                    text_lines = cached_result.extracted_text.split('\n') if cached_result.extracted_text else []
+                    
+                    detections = []
+                    for i, bbox in enumerate(bounding_boxes):
+                        if len(bbox) >= 8:
+                            coordinates = [
+                                [bbox[0], bbox[1]], [bbox[2], bbox[3]], 
+                                [bbox[4], bbox[5]], [bbox[6], bbox[7]]
+                            ]
+                            text = text_lines[i] if i < len(text_lines) else ""
+                            detections.append({
+                                'text': text,
+                                'confidence': cached_result.confidence,
+                                'coordinates': coordinates
+                            })
                     
                     results.append({
                         "image_path": image_path,
                         "base64_image": base64_image,
                         "detections": detections,
-                        "success": True
+                        "success": True,
+                        "cached": True
                     })
+                    continue
+                
+                # Process image (no cache found)
+                print(f"Processing image (not cached): {image_path}")
+                
+                if image_path.startswith("database://"):
+                    from app.services.database_service import get_image_by_id
+                    db_image = get_image_by_id(db, image_id)
+                    if not db_image or not db_image.file_data:
+                        results.append({
+                            "image_path": image_path,
+                            "error": f"Image not found in database: {image_id}",
+                            "success": False
+                        })
+                        continue
                     
-                except Exception as ocr_error:
-                    results.append({
-                        "image_path": image_path,
-                        "error": f"OCR error: {str(ocr_error)}",
-                        "success": False
-                    })
-            
+                    image = load_image_from_bytes(db_image.file_data)
+                    if image is None:
+                        results.append({
+                            "image_path": image_path,
+                            "error": f"Could not decode image from database: {image_id}",
+                            "success": False
+                        })
+                        continue
+                else:
+                    image = cv2.imread(image_path)
+                    if image is None:
+                        results.append({
+                            "image_path": image_path,
+                            "error": f"Could not read image: {image_path}",
+                            "success": False
+                        })
+                        continue
+                
+                # Process with EasyOCR
+                detections = process_image_with_easyocr(image)
+                processing_time = int((time.time() - start_time) * 1000)
+                
+                # Save to database if we have an image_id
+                if image_id:
+                    try:
+                        save_ocr_result_to_db_enhanced(
+                            db=db,
+                            image_id=image_id,
+                            model_name="easyocr",
+                            detections=detections,
+                            processing_time_ms=processing_time
+                        )
+                    except Exception as save_error:
+                        print(f"Warning: Could not save OCR result to database: {save_error}")
+                
+                base64_image = None
+                if len(results) < 5:
+                    base64_image = get_base64_image(image)
+                
+                results.append({
+                    "image_path": image_path,
+                    "base64_image": base64_image,
+                    "detections": detections,
+                    "success": True,
+                    "cached": False
+                })
+                
             except Exception as img_error:
                 results.append({
                     "image_path": image_path,

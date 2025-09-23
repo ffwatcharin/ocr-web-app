@@ -296,10 +296,60 @@ async def upload_image_endpoint(file: UploadFile = File(...), db: Session = Depe
 
 @router.post("/process", response_model=ProcessImageResponse)
 async def process_image_endpoint(image_path: str = Form(...), db: Session = Depends(get_db)):
-    """Process image with EasyOCR - supports both file and database path"""
+    """Process image with EasyOCR - supports both file and database path with caching"""
+    import time
+    
     try:
         original_filename = None
+        image_id = None
+        start_time = time.time()
         
+        # Get image ID for caching
+        from app.services.database_service import (
+            get_image_id_by_path, get_ocr_result_by_image_and_model, 
+            save_ocr_result_to_db_enhanced, get_image_by_id
+        )
+        image_id = get_image_id_by_path(db, image_path)
+        
+        # Check if we already have OCR results for this image
+        if image_id:
+            existing_result = get_ocr_result_by_image_and_model(db, image_id, "easyocr")
+            if existing_result:
+                # Return cached result
+                db_image = get_image_by_id(db, image_id)
+                if db_image and db_image.file_data:
+                    image = load_image_from_bytes(db_image.file_data)
+                    if image:
+                        # Parse bounding boxes from JSON
+                        import json
+                        bounding_boxes = json.loads(existing_result.bounding_boxes) if existing_result.bounding_boxes else []
+                        
+                        # Convert back to detections format
+                        detections = []
+                        text_lines = existing_result.extracted_text.split('\n') if existing_result.extracted_text else []
+                        
+                        for i, bbox in enumerate(bounding_boxes):
+                            # Convert flat coordinates back to polygon format
+                            if len(bbox) >= 8:
+                                coordinates = [
+                                    [bbox[0], bbox[1]], [bbox[2], bbox[3]], 
+                                    [bbox[4], bbox[5]], [bbox[6], bbox[7]]
+                                ]
+                                text = text_lines[i] if i < len(text_lines) else ""
+                                detections.append({
+                                    'text': text,
+                                    'confidence': existing_result.confidence,
+                                    'coordinates': coordinates
+                                })
+                        
+                        return ProcessImageResponse(
+                            image_path=db_image.original_filename,
+                            original_filename=db_image.original_filename,
+                            base64_image=get_base64_image(image),
+                            detections=detections
+                        )
+        
+        # If no cached result, process the image
         if image_path.startswith("database://"):
             try:
                 image_id = int(image_path[11:])
@@ -329,7 +379,22 @@ async def process_image_endpoint(image_path: str = Form(...), db: Session = Depe
             display_path = image_path
             original_filename = os.path.basename(image_path)
         
+        # Process with EasyOCR
         detections = process_image_with_easyocr(image)
+        processing_time = int((time.time() - start_time) * 1000)
+        
+        # Save results to database if we have an image_id
+        if image_id:
+            try:
+                save_ocr_result_to_db_enhanced(
+                    db=db,
+                    image_id=image_id,
+                    model_name="easyocr",
+                    detections=detections,
+                    processing_time_ms=processing_time
+                )
+            except Exception as save_error:
+                print(f"Warning: Could not save OCR result to database: {save_error}")
         
         return ProcessImageResponse(
             image_path=display_path,

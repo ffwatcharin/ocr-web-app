@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { processImage as processImageApi, loadLabelsForImage } from '../utils/api-labeling';
 
+// Global cache for processed images
+const imageProcessingCache = new Map();
+
 export const useImageProcessing = (imagePath, processedResult) => {
   const [loading, setLoading] = useState(false);
   const [image, setImage] = useState(null);
@@ -68,7 +71,40 @@ export const useImageProcessing = (imagePath, processedResult) => {
     try {
       setLoading(true);
       
+      // Check cache first
+      if (imageProcessingCache.has(imagePath)) {
+        console.log('Using cached result for:', imagePath);
+        const cachedResponse = imageProcessingCache.get(imagePath);
+        
+        setImage({
+          path: cachedResponse.image_path,
+          src: cachedResponse.base64_image
+        });
+        
+        if (cachedResponse.original_filename) {
+          setOriginalFilename(cachedResponse.original_filename);
+        }
+        
+        try {
+          const labelsResponse = await loadLabelsForImage(imagePath);
+          if (labelsResponse.labels && labelsResponse.labels.length > 0) {
+            onLabelsLoaded(labelsResponse.labels);
+          } else {
+            onLabelsLoaded(cachedResponse.detections, 'easyocr');
+          }
+        } catch (labelErr) {
+          onLabelsLoaded(cachedResponse.detections, 'easyocr');
+        }
+        
+        setLoading(false);
+        return;
+      }
+      
+      console.log('Processing image (not cached):', imagePath);
       const response = await processImageApi(imagePath);
+      
+      // Cache the result
+      imageProcessingCache.set(imagePath, response);
       
       setImage({
         path: response.image_path,
@@ -91,7 +127,9 @@ export const useImageProcessing = (imagePath, processedResult) => {
       }
       
     } catch (err) {
-      throw new Error('Failed to process image');
+      console.error('Error in loadImageAndLabels:', err);
+      console.error('Error details:', err.response?.data || err.message);
+      throw new Error(`Failed to process image: ${err.response?.data?.detail || err.message}`);
     } finally {
       setLoading(false);
     }
@@ -110,6 +148,17 @@ export const useImageProcessing = (imagePath, processedResult) => {
     return processedResult.detections;
   };
 
+  // Function to clear cache for a specific image or all images
+  const clearCache = (path = null) => {
+    if (path) {
+      imageProcessingCache.delete(path);
+      console.log('Cleared cache for:', path);
+    } else {
+      imageProcessingCache.clear();
+      console.log('Cleared all image processing cache');
+    }
+  };
+
   return {
     loading,
     image,
@@ -119,6 +168,7 @@ export const useImageProcessing = (imagePath, processedResult) => {
     containerRef,
     updateImageMetadata,
     loadImageAndLabels,
-    processEasyOCRResults
+    processEasyOCRResults,
+    clearCache
   };
 };

@@ -62,4 +62,66 @@ def delete_image_from_db(db: Session, image_id: int):
         db.delete(image)
         db.commit()
         return True
-    return False 
+    return False
+
+def get_ocr_result_by_image_and_model(db: Session, image_id: int, model_name: str):
+    """Get existing OCR result by image ID and model name"""
+    return db.query(OCRResult).filter(
+        OCRResult.image_id == image_id,
+        OCRResult.model_name == model_name
+    ).first()
+
+def get_ocr_results_by_image(db: Session, image_id: int):
+    """Get all OCR results for a specific image"""
+    return db.query(OCRResult).filter(OCRResult.image_id == image_id).all()
+
+def get_image_id_by_path(db: Session, image_path: str):
+    """Get image ID from image path (handles both file paths and database paths)"""
+    if image_path.startswith("database://"):
+        try:
+            return int(image_path[11:])
+        except (ValueError, IndexError):
+            return None
+    else:
+        # For file paths, find by file_path or original_filename
+        try:
+            image = db.query(Image).filter(
+                Image.file_path == image_path
+            ).first()
+            if image:
+                return image.id
+            
+            # Try by filename
+            filename = image_path.split('/')[-1]
+            image = db.query(Image).filter(
+                Image.original_filename == filename
+            ).first()
+            return image.id if image else None
+        except Exception:
+            return None
+
+def save_ocr_result_to_db_enhanced(db: Session, image_id: int, model_name: str, detections: list, processing_time_ms: int = 0):
+    """Save OCR results to database with enhanced data structure"""
+    # Extract text and confidence from detections
+    extracted_text = "\n".join([detection.get('text', '') for detection in detections])
+    avg_confidence = sum([detection.get('confidence', 0) for detection in detections]) / len(detections) if detections else 0
+    
+    # Convert detections to bounding boxes format
+    bounding_boxes = []
+    for detection in detections:
+        if 'coordinates' in detection:
+            # Convert coordinates to flat list format
+            flat_coords = []
+            for point in detection['coordinates']:
+                flat_coords.extend([int(coord) for coord in point])
+            bounding_boxes.append(flat_coords)
+    
+    return save_ocr_result_to_db(
+        db=db,
+        image_id=image_id,
+        model_name=model_name,
+        extracted_text=extracted_text,
+        confidence=avg_confidence,
+        bounding_boxes=bounding_boxes,
+        processing_time_ms=processing_time_ms
+    ) 
