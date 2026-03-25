@@ -16,11 +16,13 @@ from app.services.ocr_service import (
     process_image_with_custom_models, get_base64_image
 )
 from app.services.metrics_service import (
-    calculate_cer, calculate_wer, calculate_iou, clean_ground_truth
+    calculate_cer, calculate_wer, calculate_iou, clean_ground_truth,
+    parse_ground_truth_with_boxes, calculate_average_iou
 )
 from app.utils.image_utils import load_image_from_bytes
 
-router = APIRouter(prefix="/ocr", tags=["ocr"])
+router = APIRouter(tags=["ocr"])
+legacy_router = APIRouter(tags=["legacy"])
 
 class OCRResult(BaseModel):
     text: str
@@ -41,29 +43,31 @@ class BatchProcessResponse(BaseModel):
     results: List[dict]
     model_config = ConfigDict(protected_namespaces=())
 
-# Add routes without prefix for backward compatibility
-@router.post("/ocr-process", include_in_schema=False)
+# Legacy routes without prefix for backward compatibility
+@legacy_router.post("/ocr-process")
 async def ocr_process_legacy_endpoint(
-    image: UploadFile = File(...), 
-    models: str = Form(...), 
+    image: UploadFile = File(...),
+    models: str = Form(...),
     ground_truth: Optional[str] = Form(None)
 ):
     """Legacy OCR process endpoint for backward compatibility"""
     return await ocr_process_endpoint(image, models, ground_truth)
 
-@router.post("/batch-process-images", include_in_schema=False)
+@legacy_router.post("/batch-process-images")
 async def batch_process_images_legacy_endpoint(image_paths: List[str]):
     """Legacy batch process endpoint for backward compatibility"""
     return await batch_process_images_endpoint(image_paths)
 
 @router.post("/process", response_model=OCRProcessResponse)
 async def ocr_process_endpoint(
-    image: UploadFile = File(...), 
-    models: str = Form(...), 
+    image: UploadFile = File(...),
+    models: str = Form(...),
     ground_truth: Optional[str] = Form(None)
 ):
     """Process image with selected OCR models and compare with ground truth if provided"""
+    import traceback
     try:
+        print(f"DEBUG: OCR Process - image: {image.filename}, models: {models}")
         models_list = json.loads(models)
         
         image_content = await image.read()
@@ -76,6 +80,8 @@ async def ocr_process_endpoint(
         metrics = {}
         
         for model in models_list:
+            start_time = time.time()
+
             if model == "easyocr":
                 detections = process_image_with_easyocr(img)
                 text = "\n".join([detection['text'] for detection in detections])
@@ -84,15 +90,19 @@ async def ocr_process_endpoint(
                 text, boxes = process_image_with_tesseract(img)
             else:
                 continue
-            
-            start_time = time.time()
+
             end_time = time.time()
             runtime_ms = int((end_time - start_time) * 1000)
             
             flat_boxes = []
             for box in boxes:
                 if isinstance(box, list):
-                    flat_box = [int(coord) for point in box for coord in point]
+                    flat_box = []
+                    for point in box:
+                        if isinstance(point, (list, tuple)):
+                            flat_box.extend([int(coord) for coord in point])
+                        else:
+                            flat_box.append(int(point))
                     flat_boxes.append(flat_box)
             
             results[model] = {
@@ -102,14 +112,23 @@ async def ocr_process_endpoint(
             }
         
         if ground_truth and ground_truth.strip():
+            # Parse ground truth to extract text and boxes
+            gt_clean_text, gt_boxes = parse_ground_truth_with_boxes(ground_truth)
+
             for model, result in results.items():
                 pred_text = result["text"]
-                
-                cer = calculate_cer(pred_text, ground_truth)
-                wer = calculate_wer(pred_text, ground_truth)
-                
-                iou = 0.85  # Dummy value or can calculate from real data
-                
+
+                # Calculate CER and WER using cleaned text
+                cer = calculate_cer(pred_text, gt_clean_text if gt_clean_text else ground_truth)
+                wer = calculate_wer(pred_text, gt_clean_text if gt_clean_text else ground_truth)
+
+                # Calculate average IOU if ground truth boxes are available
+                pred_boxes = result.get("boxes", [])
+                if gt_boxes and pred_boxes:
+                    iou = calculate_average_iou(pred_boxes, gt_boxes)
+                else:
+                    iou = "N/A"
+
                 metrics[model] = {
                     "cer": cer,
                     "wer": wer,
@@ -127,8 +146,10 @@ async def ocr_process_endpoint(
             image_path=image.filename,
             original_filename=image.filename
         )
-    
+
     except Exception as e:
+        print(f"DEBUG: OCR Process error: {str(e)}")
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/batch-process", response_model=BatchProcessResponse)

@@ -75,25 +75,57 @@ export const useImageProcessing = (imagePath, processedResult) => {
       if (imageProcessingCache.has(imagePath)) {
         console.log('Using cached result for:', imagePath);
         const cachedResponse = imageProcessingCache.get(imagePath);
-        
+
+        console.log('DEBUG - Cached response:', {
+          hasDetections: !!cachedResponse.detections,
+          detectionsCount: cachedResponse.detections?.length,
+          firstDetection: cachedResponse.detections?.[0],
+          allKeys: Object.keys(cachedResponse)
+        });
+
         setImage({
           path: cachedResponse.image_path,
           src: cachedResponse.base64_image
         });
-        
+
         if (cachedResponse.original_filename) {
           setOriginalFilename(cachedResponse.original_filename);
         }
-        
+
         try {
           const labelsResponse = await loadLabelsForImage(imagePath);
           if (labelsResponse.labels && labelsResponse.labels.length > 0) {
+            console.log('DEBUG - Using saved labels from database:', labelsResponse.labels.length);
             onLabelsLoaded(labelsResponse.labels);
           } else {
-            onLabelsLoaded(cachedResponse.detections, 'easyocr');
+            console.log('DEBUG - Using detections from cache:', cachedResponse.detections?.length);
+            // Convert detections coordinates to flat array format
+            const normalizedDetections = cachedResponse.detections?.map(detection => {
+              if (detection.coordinates) {
+                // Flatten nested array [[x1,y1],[x2,y2],...] to [x1,y1,x2,y2,...]
+                const flatCoords = Array.isArray(detection.coordinates[0])
+                  ? detection.coordinates.flat()
+                  : detection.coordinates;
+                return { ...detection, coordinates: flatCoords };
+              }
+              return detection;
+            });
+            onLabelsLoaded(normalizedDetections, 'easyocr');
           }
         } catch (labelErr) {
-          onLabelsLoaded(cachedResponse.detections, 'easyocr');
+          console.log('DEBUG - Error loading labels, using detections:', labelErr.message);
+          // Convert detections coordinates to flat array format
+          const normalizedDetections = cachedResponse.detections?.map(detection => {
+            if (detection.coordinates) {
+              // Flatten nested array [[x1,y1],[x2,y2],...] to [x1,y1,x2,y2,...]
+              const flatCoords = Array.isArray(detection.coordinates[0])
+                ? detection.coordinates.flat()
+                : detection.coordinates;
+              return { ...detection, coordinates: flatCoords };
+            }
+            return detection;
+          });
+          onLabelsLoaded(normalizedDetections, 'easyocr');
         }
         
         setLoading(false);
@@ -120,10 +152,32 @@ export const useImageProcessing = (imagePath, processedResult) => {
         if (labelsResponse.labels && labelsResponse.labels.length > 0) {
           onLabelsLoaded(labelsResponse.labels);
         } else {
-          onLabelsLoaded(response.detections, 'easyocr');
+          // Convert detections coordinates to flat array format
+          const normalizedDetections = response.detections?.map(detection => {
+            if (detection.coordinates) {
+              // Flatten nested array [[x1,y1],[x2,y2],...] to [x1,y1,x2,y2,...]
+              const flatCoords = Array.isArray(detection.coordinates[0])
+                ? detection.coordinates.flat()
+                : detection.coordinates;
+              return { ...detection, coordinates: flatCoords };
+            }
+            return detection;
+          });
+          onLabelsLoaded(normalizedDetections, 'easyocr');
         }
       } catch (labelErr) {
-        onLabelsLoaded(response.detections, 'easyocr');
+        // Convert detections coordinates to flat array format
+        const normalizedDetections = response.detections?.map(detection => {
+          if (detection.coordinates) {
+            // Flatten nested array [[x1,y1],[x2,y2],...] to [x1,y1,x2,y2,...]
+            const flatCoords = Array.isArray(detection.coordinates[0])
+              ? detection.coordinates.flat()
+              : detection.coordinates;
+            return { ...detection, coordinates: flatCoords };
+          }
+          return detection;
+        });
+        onLabelsLoaded(normalizedDetections, 'easyocr');
       }
       
     } catch (err) {

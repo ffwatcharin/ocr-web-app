@@ -13,6 +13,7 @@ from app.utils.file_utils import (
 )
 
 router = APIRouter(prefix="/files", tags=["files"])
+legacy_router = APIRouter(tags=["legacy"])
 
 class FileListResponse(BaseModel):
     current_path: str
@@ -93,13 +94,19 @@ def get_image_endpoint(path: str, db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(status_code=404, detail="Image not found")
 
+# Legacy route for backward compatibility
+@legacy_router.post("/upload-ground-truth", response_model=GroundTruthUploadResponse)
+async def upload_ground_truth_legacy_endpoint(file: UploadFile = File(...)):
+    """Legacy upload ground truth endpoint for backward compatibility"""
+    return await upload_ground_truth_endpoint(file)
+
 @router.post("/upload-ground-truth", response_model=GroundTruthUploadResponse)
 async def upload_ground_truth_endpoint(file: UploadFile = File(...)):
     """Upload a ground truth text file"""
     try:
         file_content = await file.read()
         result = save_ground_truth_file(file_content, file.filename)
-        
+
         return GroundTruthUploadResponse(**result)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

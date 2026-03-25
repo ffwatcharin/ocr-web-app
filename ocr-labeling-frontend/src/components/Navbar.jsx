@@ -9,17 +9,23 @@ const Navbar = () => {
             <span className="text-xl font-bold">OCR Labeling Tool</span>
           </div>
           <div className="flex">
-            <Link 
-              to="/label" 
+            <Link
+              to="/label"
               className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
             >
               Label OCR
             </Link>
-            <Link 
-              to="/run" 
+            <Link
+              to="/run"
               className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
             >
               OCR Run
+            </Link>
+            <Link
+              to="/compare"
+              className="px-4 py-2 rounded hover:bg-blue-700 transition-colors"
+            >
+              Model Comparison
             </Link>
           </div>
         </div>

@@ -250,11 +250,14 @@ def delete_image_endpoint(image_id: int, db: Session = Depends(get_db)):
 @router.post("/upload", response_model=UploadImageResponse)
 async def upload_image_endpoint(file: UploadFile = File(...), db: Session = Depends(get_db)):
     """Upload an image file and save to database"""
+    import traceback
     try:
+        print(f"DEBUG: Received file: {file.filename}, content_type: {file.content_type}")
         if not file.content_type or not file.content_type.startswith('image/'):
             raise HTTPException(status_code=400, detail="File must be an image")
         file_content = await file.read()
         file_size = len(file_content)
+        print(f"DEBUG: File size: {file_size}")
         if file_size == 0:
             raise HTTPException(status_code=400, detail="Empty file")
         img = load_image_from_bytes(file_content)
@@ -288,10 +291,14 @@ async def upload_image_endpoint(file: UploadFile = File(...), db: Session = Depe
                 stored_in_database=True
             )
         except Exception as db_error:
+            print(f"DEBUG: Database error: {str(db_error)}")
+            traceback.print_exc()
             raise HTTPException(status_code=500, detail=f"Database error: {str(db_error)}")
     except HTTPException:
         raise
     except Exception as e:
+        print(f"DEBUG: Upload error: {str(e)}")
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Upload error: {str(e)}")
 
 @router.post("/process", response_model=ProcessImageResponse)
@@ -319,7 +326,7 @@ async def process_image_endpoint(image_path: str = Form(...), db: Session = Depe
                 db_image = get_image_by_id(db, image_id)
                 if db_image and db_image.file_data:
                     image = load_image_from_bytes(db_image.file_data)
-                    if image:
+                    if image is not None:
                         # Parse bounding boxes from JSON
                         import json
                         bounding_boxes = json.loads(existing_result.bounding_boxes) if existing_result.bounding_boxes else []

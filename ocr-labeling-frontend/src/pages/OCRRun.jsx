@@ -590,11 +590,69 @@ const OCRRun = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4">
               {/* Display image */}
               <div>
-                <div className="aspect-w-16 aspect-h-9 mb-2">
-                  <img 
-                    src={activeResult.image.preview} 
-                    alt={activeResult.image.name}
-                    className="object-contain w-full h-48 border rounded"
+                <div className="aspect-w-16 aspect-h-9 mb-2 relative">
+                  <canvas
+                    ref={(canvas) => {
+                      if (canvas && activeResult.modelResults[activeModelTab]) {
+                        const img = new Image();
+                        img.onload = () => {
+                          const ctx = canvas.getContext('2d');
+                          canvas.width = img.width;
+                          canvas.height = img.height;
+                          ctx.drawImage(img, 0, 0);
+
+                          // Draw bounding boxes if available
+                          const boxes = activeResult.modelResults[activeModelTab]?.boxes;
+                          console.log('DEBUG - Drawing boxes:', {
+                            activeModelTab,
+                            boxes,
+                            boxCount: boxes?.length,
+                            firstBox: boxes?.[0]
+                          });
+
+                          if (boxes && Array.isArray(boxes)) {
+                            ctx.strokeStyle = '#3B82F6'; // Blue color
+                            ctx.lineWidth = 2;
+
+                            boxes.forEach(box => {
+                              if (Array.isArray(box)) {
+                                if (box.length === 8) {
+                                  // Format: [x1, y1, x2, y2, x3, y3, x4, y4] - polygon (EasyOCR)
+                                  ctx.beginPath();
+                                  ctx.moveTo(box[0], box[1]);
+                                  ctx.lineTo(box[2], box[3]);
+                                  ctx.lineTo(box[4], box[5]);
+                                  ctx.lineTo(box[6], box[7]);
+                                  ctx.closePath();
+                                  ctx.stroke();
+                                } else if (box.length === 4 && Array.isArray(box[0])) {
+                                  // Format: [[x1, y1], [x2, y2], [x3, y3], [x4, y4]] - nested array (Tesseract)
+                                  ctx.beginPath();
+                                  ctx.moveTo(box[0][0], box[0][1]);
+                                  ctx.lineTo(box[1][0], box[1][1]);
+                                  ctx.lineTo(box[2][0], box[2][1]);
+                                  ctx.lineTo(box[3][0], box[3][1]);
+                                  ctx.closePath();
+                                  ctx.stroke();
+                                } else if (box.length === 4) {
+                                  // Format: [x_min, y_min, x_max, y_max] - rectangle
+                                  const [x1, y1, x2, y2] = box;
+                                  const width = x2 - x1;
+                                  const height = y2 - y1;
+                                  ctx.strokeRect(x1, y1, width, height);
+                                }
+                              } else if (box.x !== undefined && box.y !== undefined && box.width !== undefined && box.height !== undefined) {
+                                // Format: {x, y, width, height}
+                                ctx.strokeRect(box.x, box.y, box.width, box.height);
+                              }
+                            });
+                          }
+                        };
+                        img.src = activeResult.image.preview;
+                      }
+                    }}
+                    className="object-contain w-full border rounded"
+                    style={{ maxHeight: '400px' }}
                   />
                 </div>
                 
@@ -656,56 +714,10 @@ const OCRRun = () => {
               
               {/* Display text results */}
               <div>
-                {/* If in edit mode and this is the result being edited */}
-                {editMode ? (
-                  <div className="mb-4">
-                    <label className="block text-sm font-medium mb-1">Edit Text</label>
-                    <textarea
-                      className="w-full h-32 p-2 border rounded focus:ring-2 focus:ring-blue-500"
-                      value={editedText}
-                      onChange={(e) => setEditedText(e.target.value)}
-                    />
-                    <div className="flex justify-end mt-2">
-                      <button
-                        onClick={() => setEditMode(false)}
-                        className="px-3 py-1 mr-2 rounded border"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={saveEditedText}
-                        className="px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 flex items-center"
-                      >
-                        <FaSave className="mr-1" /> Save
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    {/* Show edited text (or original text if not edited) */}
-                    <div className="mb-4">
-                      <h5 className="font-medium mb-1">Extracted Text (Model: {availableModels.find(m => m.id === activeModelTab)?.name})</h5>
-                      <div className="p-3 bg-blue-50 rounded min-h-[80px] whitespace-pre-wrap">
-                        {activeResult.modelResults[activeModelTab]?.text || activeResult.editedText || 'No text found'}
-                      </div>
-                    </div>
-                    
-                    {/* Show Ground Truth if available */}
-                    {activeResult.hasGroundTruth && activeResult.groundTruth && (
-                      <div className="mb-4">
-                        <h5 className="font-medium mb-1">Ground Truth</h5>
-                        <div className="p-3 bg-green-50 rounded min-h-[80px] whitespace-pre-wrap">
-                          {activeResult.groundTruth || 'No Ground Truth'}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-                
                 {/* Show results from each model - tabs for selecting model */}
-                <div className="mt-4">
+                <div>
                   <h5 className="font-medium mb-2">Results from Each Model</h5>
-                  
+
                   {/* Tabs for selecting model */}
                   <div className="flex border-b mb-3">
                     {selectedModels.map(modelId => (
@@ -722,7 +734,7 @@ const OCRRun = () => {
                       </button>
                     ))}
                   </div>
-                  
+
                   {/* Show results according to selected model */}
                   {selectedModels.map(modelId => (
                     <div
@@ -754,7 +766,7 @@ const OCRRun = () => {
                       <div className="mt-1 whitespace-pre-wrap bg-gray-50 p-2 rounded">
                         {activeResult.modelResults[modelId]?.text || 'No text found'}
                       </div>
-                      
+
                       {/* Show Bounding Boxes data if available */}
                       {activeResult.modelResults[modelId]?.boxes && (
                         <div className="mt-3">
@@ -771,6 +783,42 @@ const OCRRun = () => {
                     </div>
                   ))}
                 </div>
+
+                {/* Show Ground Truth if available */}
+                {activeResult.hasGroundTruth && activeResult.groundTruth && (
+                  <div className="mt-4">
+                    <h5 className="font-medium mb-1">Ground Truth</h5>
+                    <div className="p-3 bg-green-50 rounded min-h-[80px] whitespace-pre-wrap">
+                      {activeResult.groundTruth || 'No Ground Truth'}
+                    </div>
+                  </div>
+                )}
+
+                {/* Edit Mode */}
+                {editMode && (
+                  <div className="mt-4">
+                    <label className="block text-sm font-medium mb-1">Edit Text</label>
+                    <textarea
+                      className="w-full h-32 p-2 border rounded focus:ring-2 focus:ring-blue-500"
+                      value={editedText}
+                      onChange={(e) => setEditedText(e.target.value)}
+                    />
+                    <div className="flex justify-end mt-2">
+                      <button
+                        onClick={() => setEditMode(false)}
+                        className="px-3 py-1 mr-2 rounded border"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={saveEditedText}
+                        className="px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 flex items-center"
+                      >
+                        <FaSave className="mr-1" /> Save
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

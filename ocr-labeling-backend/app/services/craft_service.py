@@ -221,26 +221,33 @@ class CraftService:
             "python_version": platform.python_version(),
             "pytorch_version": torch.__version__
         }
-        
+
         logger.info(f"System: {system_info}")
-        
+
+        # Force CPU to avoid GPU memory issues
+        # Change this back to enable GPU if needed
+        self.device = torch.device('cpu')
+        self.device_type = 'cpu'
+        logger.info("Using CPU (GPU disabled to avoid memory issues)")
+
+        # Original auto-detection code (commented out):
         # Priority: CUDA > MPS > CPU
-        if torch.cuda.is_available():
-            self.device = torch.device('cuda')
-            self.device_type = 'cuda'
-            gpu_name = torch.cuda.get_device_name(0)
-            gpu_memory = torch.cuda.get_device_properties(0).total_memory / 1024**3
-            logger.info(f"Using CUDA GPU: {gpu_name} ({gpu_memory:.1f}GB)")
-            
-        elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
-            self.device = torch.device('mps')
-            self.device_type = 'mps'
-            logger.info("Using Apple Metal Performance Shaders (MPS)")
-            
-        else:
-            self.device = torch.device('cpu')
-            self.device_type = 'cpu'
-            logger.info("Using CPU")
+        # if torch.cuda.is_available():
+        #     self.device = torch.device('cuda')
+        #     self.device_type = 'cuda'
+        #     gpu_name = torch.cuda.get_device_name(0)
+        #     gpu_memory = torch.cuda.get_device_properties(0).total_memory / 1024**3
+        #     logger.info(f"Using CUDA GPU: {gpu_name} ({gpu_memory:.1f}GB)")
+        #
+        # elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        #     self.device = torch.device('mps')
+        #     self.device_type = 'mps'
+        #     logger.info("Using Apple Metal Performance Shaders (MPS)")
+        #
+        # else:
+        #     self.device = torch.device('cpu')
+        #     self.device_type = 'cpu'
+        #     logger.info("Using CPU")
     
     def get_device_info(self) -> Dict[str, Any]:
         """Get comprehensive device information"""

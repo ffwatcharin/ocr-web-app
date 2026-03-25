@@ -113,7 +113,10 @@ def save_ocr_result_to_db_enhanced(db: Session, image_id: int, model_name: str, 
             # Convert coordinates to flat list format
             flat_coords = []
             for point in detection['coordinates']:
-                flat_coords.extend([int(coord) for coord in point])
+                if isinstance(point, (list, tuple)):
+                    flat_coords.extend([int(coord) for coord in point])
+                else:
+                    flat_coords.append(int(point))
             bounding_boxes.append(flat_coords)
     
     return save_ocr_result_to_db(
