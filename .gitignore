@@ -27,3 +27,4 @@ Thumbs.db
 .vscode/
 # Local deploy settings (server IP, user)
 .deploy.env
+deploy.sh
