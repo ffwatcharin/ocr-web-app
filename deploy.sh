@@ -1,10 +1,15 @@
 #!/bin/bash
 
 # Server configuration
-SERVER_IP="192.168.2.44"
-SERVER_USER="root"
-SSH_KEY="~/.ssh/id_rsa"
-SERVER_PATH="/var/www/ocr-labeling"
+# Set these in your shell or in a local .deploy.env file (not committed):
+#   SERVER_IP=...  SERVER_USER=...  SSH_KEY=...  SERVER_PATH=...
+if [ -f .deploy.env ]; then
+    source .deploy.env
+fi
+: "${SERVER_IP:?Set SERVER_IP (e.g. in .deploy.env)}"
+: "${SERVER_USER:?Set SERVER_USER (e.g. in .deploy.env)}"
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_rsa}"
+SERVER_PATH="${SERVER_PATH:-/var/www/ocr-labeling}"
 
 echo "Starting deployment..."
 
